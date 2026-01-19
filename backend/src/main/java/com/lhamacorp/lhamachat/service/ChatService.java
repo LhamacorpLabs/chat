@@ -9,6 +9,7 @@ import com.lhamacorp.lhamachat.domain.Member;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
+import com.lhamacorp.lhamachat.repository.MessageRepository;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +24,7 @@ import static java.time.Instant.now;
 public class ChatService {
 
     private final ChatRepository repository;
+    private final MessageRepository messageRepository;
     private final InvitationService invitationService;
 
     private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
@@ -63,6 +65,7 @@ public class ChatService {
 
     public void delete(String chatId) {
         validateChatOwnership(chatId, UserContextHolder.get().getId());
+        messageRepository.deleteByChatId(chatId);
         repository.deleteById(chatId);
     }
 
