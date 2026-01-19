@@ -10,7 +10,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.springframework.http.HttpStatus.CREATED;
 
@@ -37,15 +36,15 @@ public class ChatController {
         return ResponseEntity.status(CREATED).body(service.create(request.name()));
     }
 
-    @PostMapping("{chatId}/invitations")
-    public ResponseEntity<InvitationResponse> generateInvitation(@PathVariable String chatId) {
-        InvitationResponse invitation = service.generateInvitation(chatId);
+    @PostMapping("{id}/invitations")
+    public ResponseEntity<InvitationResponse> generateInvitation(@PathVariable String id) {
+        InvitationResponse invitation = service.generateInvitation(id);
         return ResponseEntity.status(CREATED).body(invitation);
     }
 
-    @GetMapping("{chatId}/invitations")
-    public ResponseEntity<List<InvitationResponse>> listInvitations(@PathVariable String chatId) {
-        List<InvitationResponse> invitations = service.listInvitations(chatId);
+    @GetMapping("{id}/invitations")
+    public ResponseEntity<List<InvitationResponse>> listInvitations(@PathVariable String id) {
+        List<InvitationResponse> invitations = service.listInvitations(id);
         return ResponseEntity.ok(invitations);
     }
 
@@ -53,6 +52,12 @@ public class ChatController {
     public ResponseEntity<Chat> redeemInvitation(@RequestBody RedeemInvitationRequest request) {
         Chat chat = service.redeemInvitation(request.code());
         return ResponseEntity.ok(chat);
+    }
+
+    @DeleteMapping("{id}")
+    public ResponseEntity<Void> delete(@PathVariable String id) {
+        service.delete(id);
+        return ResponseEntity.ok().build();
     }
 
 }

@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
@@ -25,6 +24,8 @@ public class ChatService {
 
     private final ChatRepository repository;
     private final InvitationService invitationService;
+
+    private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
 
     public List<Chat> get() {
         UserContext currentUser = UserContextHolder.get();
@@ -60,27 +61,24 @@ public class ChatService {
         return invitationService.redeemInvitation(code);
     }
 
+    public void delete(String chatId) {
+        validateChatOwnership(chatId, UserContextHolder.get().getId());
+        repository.deleteById(chatId);
+    }
+
     public void validateChatMembership(String chatId, String requestedBy) {
         Chat chat = repository.findById(chatId).orElse(null);
 
-        if (chat == null) {
-            throw new ForbiddenException("Your must be at least member");
-        }
-
-        if (!chat.members().stream().map(Member::id).toList() .contains(requestedBy)) {
-            throw new ForbiddenException("Your must be at least member");
+        if (chat == null || !chat.members().stream().map(Member::id).toList().contains(requestedBy)) {
+            throw new ForbiddenException(FORBIDDEN_ERROR);
         }
     }
 
     public void validateChatOwnership(String chatId, String requestedBy) {
         Chat chat = repository.findById(chatId).orElse(null);
 
-        if (chat == null) {
-            throw new ForbiddenException("You must be owner");
-        }
-
-        if (!chat.createdBy().equals(requestedBy)) {
-            throw new ForbiddenException("You must be owner");
+        if (chat == null || !chat.createdBy().equals(requestedBy)) {
+            throw new ForbiddenException(FORBIDDEN_ERROR);
         }
     }
 
