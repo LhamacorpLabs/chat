@@ -1,0 +1,14 @@
+server:
+  port: ${port:8080}
+
+spring:
+  mongodb:
+    database: ${database:chat-server}
+    uri: ${mongo:mongodb://localhost:27017}
+
+auth:
+  api: ${auth_api:}
+
+chat:
+  encryption:
+    master-key: ${chat_master_key:}

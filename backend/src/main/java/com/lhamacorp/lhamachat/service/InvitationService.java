@@ -1,0 +1,168 @@
+package com.lhamacorp.lhamachat.service;
+
+import com.github.f4b6a3.ulid.UlidCreator;
+import com.lhamacorp.lhamachat.api.dto.InvitationResponse;
+import com.lhamacorp.lhamachat.context.UserContext;
+import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.Chat;
+import com.lhamacorp.lhamachat.domain.InvitationCode;
+import com.lhamacorp.lhamachat.domain.InvitationStatus;
+import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
+import com.lhamacorp.lhamachat.exception.NotFoundException;
+import com.lhamacorp.lhamachat.exception.UnauthorizedException;
+import com.lhamacorp.lhamachat.repository.ChatRepository;
+import com.lhamacorp.lhamachat.repository.InvitationCodeRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.lhamacorp.lhamachat.domain.InvitationStatus.ACTIVE;
+import static java.time.Instant.now;
+
+@Service
+@RequiredArgsConstructor
+public class InvitationService {
+
+    private final InvitationCodeRepository invitationRepository;
+    private final ChatRepository chatRepository;
+
+    private static final String CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom random = new SecureRandom();
+    private static final int CODE_LENGTH = 8;
+
+    public InvitationResponse generateInvitation(String chatId) {
+        String currentUserId = UserContextHolder.get().getId();
+
+        Chat chat = chatRepository.findById(chatId)
+                .orElseThrow(() -> new NotFoundException("Chat not found"));
+
+        if (!chat.createdBy().equals(currentUserId)) {
+            throw new UnauthorizedException("Only chat owners can generate invitation codes");
+        }
+
+        String code = generateUniqueCode();
+
+        InvitationCode invitation = new InvitationCode(
+                UlidCreator.getUlid().toString(),
+                code,
+                chatId,
+                currentUserId,
+                now(),
+                ACTIVE,
+                null
+        );
+
+        InvitationCode saved = invitationRepository.save(invitation);
+
+        return mapToResponse(saved, chat.name());
+    }
+
+    public List<InvitationResponse> listActiveInvitations(String chatId) {
+        String currentUserId = UserContextHolder.get().getId();
+
+        Chat chat = chatRepository.findById(chatId)
+                .orElseThrow(() -> new NotFoundException("Chat not found"));
+
+        if (!chat.createdBy().equals(currentUserId)) {
+            throw new UnauthorizedException("Only chat owners can view invitation codes");
+        }
+
+        List<InvitationCode> activeInvitations = invitationRepository
+                .findByChatIdAndStatus(chatId, ACTIVE);
+
+        return activeInvitations.stream()
+                .map(invitation -> mapToResponse(invitation, chat.name()))
+                .toList();
+    }
+
+    public Chat redeemInvitation(String code) {
+        UserContext user = UserContextHolder.get();
+        Member currentMember = new Member(user.getId(), user.getUsername());
+
+        InvitationCode invitation = invitationRepository.findByCode(code)
+                .orElseThrow(() -> new NotFoundException("Invalid invitation code"));
+
+        if (invitation.status() != ACTIVE) {
+            throw new BadRequestException("Invitation code has already been used");
+        }
+
+        Chat chat = chatRepository.findById(invitation.chatId())
+                .orElseThrow(() -> new NotFoundException("Chat no longer exists"));
+
+        if (chat.members().stream().map(Member::id).toString().contains(currentMember.id())) {
+            throw new BadRequestException("You are already a member of this chat");
+        }
+
+        List<Member> updatedMembers = new ArrayList<>(chat.members());
+        updatedMembers.add(currentMember);
+
+        Chat updatedChat = new Chat(
+                chat.id(),
+                chat.name(),
+                updatedMembers,
+                chat.createdBy(),
+                chat.createdAt(),
+                now()
+        );
+
+        InvitationCode usedInvitation = new InvitationCode(
+                invitation.id(),
+                invitation.code(),
+                invitation.chatId(),
+                invitation.createdBy(),
+                invitation.createdAt(),
+                InvitationStatus.USED,
+                currentMember.id()
+        );
+
+        chatRepository.save(updatedChat);
+        invitationRepository.save(usedInvitation);
+
+        return updatedChat;
+    }
+
+    private String generateUniqueCode() {
+        String code;
+        int attempts = 0;
+        final int maxAttempts = 100;
+
+        do {
+            code = generateRandomCode();
+            attempts++;
+
+            if (attempts > maxAttempts) {
+                throw new BadRequestException("Unable to generate unique invitation code");
+            }
+        } while (invitationRepository.existsByCode(code));
+
+        return code;
+    }
+
+    private String generateRandomCode() {
+        StringBuilder code = new StringBuilder(CODE_LENGTH);
+
+        for (int i = 0; i < CODE_LENGTH; i++) {
+            int index = random.nextInt(CODE_CHARACTERS.length());
+            code.append(CODE_CHARACTERS.charAt(index));
+        }
+
+        return code.toString();
+    }
+
+    private InvitationResponse mapToResponse(InvitationCode invitation, String chatName) {
+        return new InvitationResponse(
+                invitation.id(),
+                invitation.code(),
+                invitation.chatId(),
+                chatName,
+                invitation.createdAt(),
+                invitation.status(),
+                invitation.createdBy(),
+                invitation.usedBy()
+        );
+    }
+}
