@@ -19,12 +19,11 @@ public class CacheConfig {
 
     @Bean
     public CacheManager cacheManager() {
-        CaffeineCache messages = build("messages", ofSeconds(60), 5000);
-        CaffeineCache metadata = build("metadata", ofSeconds(60), 1000);
-        CaffeineCache current = build("current", ofSeconds(60), 100);
+        CaffeineCache decryptedMessages = build("decryptedMessages", ofSeconds(300), 5000);
+        CaffeineCache current = build("current", ofSeconds(300), 1000);
 
         SimpleCacheManager manager = new SimpleCacheManager();
-        manager.setCaches(List.of(messages, metadata, current));
+        manager.setCaches(List.of(decryptedMessages, current));
         return manager;
     }
 

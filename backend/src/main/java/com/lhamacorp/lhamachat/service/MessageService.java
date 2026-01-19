@@ -23,7 +23,7 @@ public class MessageService {
 
     private final MessageRepository repository;
     private final ChatService chatService;
-    private final EncryptionService encryptionService;
+    private final MessageDecryptionService messageDecryptionService;
 
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
         chatService.validateChatMembership(chatId, UserContextHolder.get().getId());
@@ -48,7 +48,7 @@ public class MessageService {
         }
 
         List<MessageResponse> messageResponses = messages.stream().map(message -> {
-            String decryptedContent = encryptionService.decryptMessage(message.message(), chatId);
+            String decryptedContent = messageDecryptionService.getDecryptedMessage(message, chatId);
 
             return new MessageResponse(
                     message.id(),
@@ -74,7 +74,7 @@ public class MessageService {
         String userId = UserContextHolder.get().getId();
         chatService.validateChatMembership(chatId, userId);
 
-        String encryptedMessage = encryptionService.encryptMessage(message, chatId);
+        String encryptedMessage = messageDecryptionService.encryptMessage(message, chatId);
 
         Ulid id = getUlid();
         Message toSave = new Message(
