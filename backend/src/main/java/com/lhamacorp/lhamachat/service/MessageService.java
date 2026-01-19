@@ -2,14 +2,16 @@ package com.lhamacorp.lhamachat.service;
 
 import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.api.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Message;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
 import lombok.AllArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.List;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
@@ -23,13 +25,29 @@ public class MessageService {
     private final ChatService chatService;
     private final EncryptionService encryptionService;
 
-    @Cacheable(value = "messages", key = "#chatId")
-    public List<MessageResponse> get(String chatId) {
+    public PagedMessageResponse get(String chatId, int limit, String before, String after) {
         chatService.validateChatMembership(chatId, UserContextHolder.get().getId());
 
-        List<Message> messages = repository.findAllByChatId(chatId);
+        limit = Math.min(limit, 100);
+        Pageable pageable = PageRequest.of(0, limit + 1);
 
-        return messages.stream().map(message -> {
+        List<Message> messages;
+
+        if (after != null) {
+            messages = repository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, after, pageable);
+            Collections.reverse(messages);
+        } else if (before != null) {
+            messages = repository.findByChatIdAndIdLessThanOrderByIdDesc(chatId, before, pageable);
+        } else {
+            messages = repository.findByChatIdOrderByIdDesc(chatId, pageable);
+        }
+
+        boolean hasMore = messages.size() > limit;
+        if (hasMore) {
+            messages = messages.subList(0, limit);
+        }
+
+        List<MessageResponse> messageResponses = messages.stream().map(message -> {
             String decryptedContent = encryptionService.decryptMessage(message.message(), chatId);
 
             return new MessageResponse(
@@ -40,9 +58,18 @@ public class MessageService {
                     message.createdAt()
             );
         }).toList();
+
+        String nextCursor = null;
+        String prevCursor = null;
+
+        if (!messageResponses.isEmpty()) {
+            nextCursor = messageResponses.get(messageResponses.size() - 1).id();
+            prevCursor = messageResponses.get(0).id();
+        }
+
+        return new PagedMessageResponse(messageResponses, nextCursor, prevCursor, hasMore);
     }
 
-    @CacheEvict(value = {"messages"}, key = "#chatId")
     public MessageResponse save(String chatId, String message) {
         String userId = UserContextHolder.get().getId();
         chatService.validateChatMembership(chatId, userId);

@@ -2,12 +2,11 @@ package com.lhamacorp.lhamachat.api;
 
 import com.lhamacorp.lhamachat.api.dto.CreateMessageRequest;
 import com.lhamacorp.lhamachat.api.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.service.MessageService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 import static org.springframework.http.HttpStatus.CREATED;
 
@@ -20,8 +19,11 @@ public class MessageController {
     private final MessageService service;
 
     @GetMapping
-    public ResponseEntity<List<MessageResponse>> get(@PathVariable String chatId) {
-        return ResponseEntity.ok(service.get(chatId));
+    public ResponseEntity<PagedMessageResponse> get(@PathVariable String chatId,
+                                                    @RequestParam(defaultValue = "10") int limit,
+                                                    @RequestParam(required = false) String before,
+                                                    @RequestParam(required = false) String after) {
+        return ResponseEntity.ok(service.get(chatId, limit, before, after));
     }
 
     @PostMapping
