@@ -93,7 +93,7 @@ public class InvitationService {
         Chat chat = chatRepository.findById(invitation.chatId())
                 .orElseThrow(() -> new NotFoundException("Chat no longer exists"));
 
-        if (chat.members().stream().map(Member::id).toString().contains(currentMember.id())) {
+        if (chat.members().stream().map(Member::id).toList().contains(currentMember.id())) {
             throw new BadRequestException("You are already a member of this chat");
         }
 
