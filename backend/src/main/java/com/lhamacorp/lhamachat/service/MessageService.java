@@ -5,7 +5,10 @@ import com.lhamacorp.lhamachat.api.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -21,12 +24,12 @@ public class MessageService {
 
     private final MessageRepository repository;
     private final ChatService chatService;
-    private final MessageDecryptionService messageDecryptionService;
+    private final MessageDecryptionService encryptService;
 
-    public MessageService(MessageRepository repository, ChatService chatService, MessageDecryptionService messageDecryptionService) {
+    public MessageService(MessageRepository repository, ChatService chatService, MessageDecryptionService encryptService) {
         this.repository = repository;
         this.chatService = chatService;
-        this.messageDecryptionService = messageDecryptionService;
+        this.encryptService = encryptService;
     }
 
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
@@ -52,7 +55,7 @@ public class MessageService {
         }
 
         List<MessageResponse> messageResponses = messages.stream().map(message -> {
-            String decryptedContent = messageDecryptionService.getDecryptedMessage(message, chatId);
+            String decryptedContent = encryptService.getDecryptedMessage(message, chatId);
 
             return new MessageResponse(
                     message.id(),
@@ -78,7 +81,7 @@ public class MessageService {
         String userId = UserContextHolder.get().id();
         chatService.validateChatMembership(chatId, userId);
 
-        String encryptedMessage = messageDecryptionService.encryptMessage(message, chatId);
+        String encryptedMessage = encryptService.encryptMessage(message, chatId);
 
         Ulid id = getUlid();
         Message toSave = new Message(
@@ -98,6 +101,32 @@ public class MessageService {
                 saved.userId(),
                 message,
                 saved.createdAt()
+        );
+    }
+
+    @CacheEvict(value = "decryptedMessages", key = "#messageId")
+    public MessageResponse delete(String chatId, String messageId) {
+        String userId = UserContextHolder.get().id();
+        chatService.validateChatMembership(chatId, userId);
+
+        String deletedMessage = "[deleted message]";
+
+        Message updated = repository.findById(messageId)
+                .filter(m -> m.userId().equals(userId))
+                .map(m -> repository.save(new Message(
+                        m.id(),
+                        m.chatId(),
+                        m.userId(),
+                        encryptService.encryptMessage(deletedMessage, chatId),
+                        m.createdAt()
+                ))).orElseThrow(() -> new NotFoundException("Message not found"));
+
+        return new MessageResponse(
+                updated.id(),
+                updated.chatId(),
+                updated.userId(),
+                deletedMessage,
+                updated.createdAt()
         );
     }
 
