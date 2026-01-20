@@ -175,8 +175,8 @@ public class InvitationService {
     }
 
     @Scheduled(cron = EVERY_DAY)
-    @SchedulerLock(name = "ProxyService_cleanupInactiveServers")
-    public void cleanupInactiveServers() {
+    @SchedulerLock(name = "InvitationService_cleanupOldInvitations")
+    public void cleanupInvitations() {
         invitationRepository.findAll().stream()
                 .filter(inv -> inv.createdAt().isBefore(now().minus(1, DAYS)))
                 .forEach(invitationRepository::delete);
