@@ -13,6 +13,8 @@ import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.InvitationCodeRepository;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
@@ -21,6 +23,7 @@ import java.util.List;
 
 import static com.lhamacorp.lhamachat.domain.InvitationStatus.ACTIVE;
 import static java.time.Instant.now;
+import static java.time.temporal.ChronoUnit.DAYS;
 
 @Service
 public class InvitationService {
@@ -36,6 +39,7 @@ public class InvitationService {
     private static final String CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom random = new SecureRandom();
     private static final int CODE_LENGTH = 8;
+    private static final String EVERY_DAY = "0 0 0 * * *";
 
     public InvitationResponse generateInvitation(String chatId) {
         String currentUserId = UserContextHolder.get().id();
@@ -169,4 +173,13 @@ public class InvitationService {
                 invitation.usedBy()
         );
     }
+
+    @Scheduled(cron = EVERY_DAY)
+    @SchedulerLock(name = "ProxyService_cleanupInactiveServers")
+    public void cleanupInactiveServers() {
+        invitationRepository.findAll().stream()
+                .filter(inv -> inv.createdAt().isBefore(now().minus(1, DAYS)))
+                .forEach(invitationRepository::delete);
+    }
+
 }

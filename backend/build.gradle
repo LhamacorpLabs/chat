@@ -24,6 +24,8 @@ dependencies {
 
     implementation 'com.github.f4b6a3:ulid-creator:5.2.3'
     implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'net.javacrumbs.shedlock:shedlock-spring:6.+'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-mongo:6.+'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
