@@ -109,7 +109,8 @@ public class InvitationService {
                 updatedMembers,
                 chat.createdBy(),
                 chat.createdAt(),
-                now()
+                now(),
+                chat.lastMessageAt()
         );
 
         InvitationCode usedInvitation = new InvitationCode(

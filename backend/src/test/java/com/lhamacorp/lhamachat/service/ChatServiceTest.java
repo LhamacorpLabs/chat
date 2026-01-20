@@ -51,7 +51,7 @@ class ChatServiceTest {
         UserContext userContext = new UserContext(userId, username, emptyList());
 
         List<Chat> expectedChats = List.of(
-                new Chat("chat-1", "Chat 1", List.of(member), userId, Instant.now(), Instant.now())
+                new Chat("chat-1", "Chat 1", List.of(member), userId, Instant.now(), Instant.now(), null)
         );
 
         // when
@@ -77,7 +77,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
 
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
@@ -129,7 +129,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
         InvitationResponse expectedResponse = new InvitationResponse("inv-123", "ABC12345", chatId, "Test Chat", Instant.now(), InvitationStatus.ACTIVE, userId, null);
 
         // when
@@ -156,7 +156,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
 
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
@@ -180,7 +180,7 @@ class ChatServiceTest {
         String otherUserId = "other-user";
         Member member = new Member(otherUserId, "other");
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), otherUserId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), otherUserId, Instant.now(), Instant.now(), null);
         when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
 
         // when & then
@@ -197,7 +197,7 @@ class ChatServiceTest {
         String ownerId = "owner-456";
         Member member = new Member(ownerId, "owner");
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), ownerId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), ownerId, Instant.now(), Instant.now(), null);
         when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
 
         // when & then

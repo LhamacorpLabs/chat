@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static java.time.Instant.now;
 import static java.util.Collections.emptyList;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -50,7 +51,7 @@ class InvitationServiceTest {
         String chatName = "Test Chat";
         String generatedCode = "ABC12345";
 
-        Chat chat = new Chat(chatId, chatName, List.of(new Member(userId, "User")), userId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, chatName, List.of(new Member(userId, "User")), userId, now(), now(), null);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when
@@ -109,7 +110,7 @@ class InvitationServiceTest {
         String ownerId = "owner-456";
         String chatName = "Test Chat";
 
-        Chat chat = new Chat(chatId, chatName, List.of(new Member(ownerId, "Owner")), ownerId, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, chatName, List.of(new Member(ownerId, "Owner")), ownerId, now(), now(), null);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when & then
@@ -132,8 +133,8 @@ class InvitationServiceTest {
         String userId = "user-123";
         String chatName = "Test Chat";
 
-        InvitationCode invitation = new InvitationCode("inv-123", code, chatId, "owner-456", Instant.now(), InvitationStatus.ACTIVE, null);
-        Chat chat = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner")), "owner-456", Instant.now(), Instant.now());
+        InvitationCode invitation = new InvitationCode("inv-123", code, chatId, "owner-456", now(), InvitationStatus.ACTIVE, null);
+        Chat chat = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when
@@ -179,7 +180,7 @@ class InvitationServiceTest {
         String code = "ABC12345";
         String userId = "user-123";
 
-        InvitationCode usedInvitation = new InvitationCode("inv-123", code, "chat-123", "owner-456", Instant.now(), InvitationStatus.USED, "other-user");
+        InvitationCode usedInvitation = new InvitationCode("inv-123", code, "chat-123", "owner-456", now(), InvitationStatus.USED, "other-user");
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when & then

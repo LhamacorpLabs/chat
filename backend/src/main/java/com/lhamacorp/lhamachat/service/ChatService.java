@@ -48,9 +48,13 @@ public class ChatService {
         Ulid id = getUlid();
         Instant now = now();
         UserContext owner = UserContextHolder.get();
-        Chat toSave = new Chat(id.toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now);
+        Chat toSave = new Chat(id.toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now, null);
 
         return repository.save(toSave);
+    }
+
+    public void updateLastMessage(String id, Instant date) {
+        repository.updateLastMessageAt(id, date);
     }
 
     public InvitationResponse generateInvitation(String chatId) {

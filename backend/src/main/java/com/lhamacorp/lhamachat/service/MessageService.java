@@ -90,6 +90,7 @@ public class MessageService {
         );
 
         Message saved = repository.save(toSave);
+        chatService.updateLastMessage(saved.chatId(), now());
 
         return new MessageResponse(
                 saved.id(),

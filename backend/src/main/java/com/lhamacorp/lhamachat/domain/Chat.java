@@ -13,6 +13,7 @@ public record Chat(
         List<Member> members,
         String createdBy,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Instant lastMessageAt
 ) {
 }
