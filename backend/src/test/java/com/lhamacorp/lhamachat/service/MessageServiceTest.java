@@ -1,0 +1,164 @@
+package com.lhamacorp.lhamachat.service;
+
+import com.lhamacorp.lhamachat.api.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
+import com.lhamacorp.lhamachat.context.UserContext;
+import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.repository.MessageRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mock;
+import org.mockito.MockedStatic;
+import org.mockito.MockitoAnnotations;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+
+import java.time.Instant;
+import java.util.List;
+
+import static java.util.Collections.emptyList;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class MessageServiceTest {
+
+    @Mock
+    private MessageRepository messageRepository;
+
+    @Mock
+    private ChatService chatService;
+
+    @Mock
+    private MessageDecryptionService messageDecryptionService;
+
+    private MessageService messageService;
+
+    @BeforeEach
+    void setUp() {
+        MockitoAnnotations.openMocks(this);
+        messageService = new MessageService(messageRepository, chatService, messageDecryptionService);
+    }
+
+    @Test
+    void testGetMessages() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        int limit = 10;
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        Message message1 = new Message("msg-1", chatId, userId, "encrypted1", Instant.now());
+        Message message2 = new Message("msg-2", chatId, userId, "encrypted2", Instant.now());
+        List<Message> messages = List.of(message1, message2);
+
+        Pageable pageable = PageRequest.of(0, limit + 1);
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(messageRepository.findByChatIdOrderByIdDesc(chatId, pageable)).thenReturn(messages);
+            when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
+            when(messageDecryptionService.getDecryptedMessage(message2, chatId)).thenReturn("decrypted2");
+
+            PagedMessageResponse result = messageService.get(chatId, limit, null, null);
+
+            // then
+            assertNotNull(result);
+            assertEquals(2, result.messages().size());
+            assertEquals("decrypted1", result.messages().get(0).message());
+            assertEquals("decrypted2", result.messages().get(1).message());
+            assertFalse(result.hasMore());
+
+            verify(chatService).validateChatMembership(chatId, userId);
+        }
+    }
+
+    @Test
+    void testGetMessagesWithAfterCursor() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String after = "msg-0";
+        int limit = 10;
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        Message message1 = new Message("msg-1", chatId, userId, "encrypted1", Instant.now());
+        List<Message> messages = List.of(message1);
+
+        Pageable pageable = PageRequest.of(0, limit + 1);
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(messageRepository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, after, pageable)).thenReturn(messages);
+            when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
+
+            PagedMessageResponse result = messageService.get(chatId, limit, null, after);
+
+            // then
+            assertNotNull(result);
+            assertEquals(1, result.messages().size());
+            assertEquals("decrypted1", result.messages().get(0).message());
+            assertFalse(result.hasMore());
+
+            verify(chatService).validateChatMembership(chatId, userId);
+        }
+    }
+
+    @Test
+    void testSaveMessage() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String messageText = "Hello World";
+        String encryptedMessage = "encrypted-hello";
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        Message savedMessage = new Message("msg-123", chatId, userId, encryptedMessage, Instant.now());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(messageDecryptionService.encryptMessage(messageText, chatId)).thenReturn(encryptedMessage);
+            when(messageRepository.save(any(Message.class))).thenReturn(savedMessage);
+
+            MessageResponse result = messageService.save(chatId, messageText);
+
+            // then
+            assertNotNull(result);
+            assertEquals("msg-123", result.id());
+            assertEquals(chatId, result.chatId());
+            assertEquals(userId, result.userId());
+            assertEquals(messageText, result.message());
+
+            verify(chatService).validateChatMembership(chatId, userId);
+            verify(messageDecryptionService).encryptMessage(messageText, chatId);
+            verify(messageRepository).save(any(Message.class));
+        }
+    }
+
+    @Test
+    void testGetMessagesLimitsToMaximum() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        int limit = 200; // Above maximum of 100
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(messageRepository.findByChatIdOrderByIdDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
+
+            messageService.get(chatId, limit, null, null);
+
+            // then
+            verify(messageRepository).findByChatIdOrderByIdDesc(eq(chatId), eq(PageRequest.of(0, 101))); // 100 + 1
+        }
+    }
+}

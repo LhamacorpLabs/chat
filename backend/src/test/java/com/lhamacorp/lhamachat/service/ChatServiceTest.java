@@ -1,0 +1,208 @@
+package com.lhamacorp.lhamachat.service;
+
+import com.lhamacorp.lhamachat.api.dto.InvitationResponse;
+import com.lhamacorp.lhamachat.context.UserContext;
+import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.Chat;
+import com.lhamacorp.lhamachat.domain.InvitationStatus;
+import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.exception.ForbiddenException;
+import com.lhamacorp.lhamachat.repository.ChatRepository;
+import com.lhamacorp.lhamachat.repository.MessageRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mock;
+import org.mockito.MockedStatic;
+import org.mockito.MockitoAnnotations;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static java.util.Collections.emptyList;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ChatServiceTest {
+
+    @Mock
+    private ChatRepository chatRepository;
+
+    @Mock
+    private MessageRepository messageRepository;
+
+    @Mock
+    private InvitationService invitationService;
+
+    private ChatService chatService;
+
+    @BeforeEach
+    void setUp() {
+        MockitoAnnotations.openMocks(this);
+        chatService = new ChatService(chatRepository, messageRepository, invitationService);
+    }
+
+    @Test
+    void testGetChatsForUser() {
+        // given
+        String userId = "user-123";
+        String username = "user123";
+        Member member = new Member(userId, username);
+        UserContext userContext = new UserContext(userId, username, emptyList());
+
+        List<Chat> expectedChats = List.of(
+                new Chat("chat-1", "Chat 1", List.of(member), userId, Instant.now(), Instant.now())
+        );
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatRepository.findByMembersContaining(member)).thenReturn(expectedChats);
+
+            List<Chat> result = chatService.get();
+
+            // then
+            assertEquals(expectedChats, result);
+            verify(chatRepository).findByMembersContaining(member);
+        }
+    }
+
+    @Test
+    void testGetChatById() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String username = "user123";
+        Member member = new Member(userId, username);
+        UserContext userContext = new UserContext(userId, username, emptyList());
+
+        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(expectedChat));
+
+            Chat result = chatService.get(chatId);
+
+            // then
+            assertEquals(expectedChat, result);
+        }
+    }
+
+    @Test
+    void testCreateChat() {
+        // given
+        String chatName = "New Chat";
+        String userId = "user-123";
+        String username = "user123";
+        UserContext userContext = new UserContext(userId, username, emptyList());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            Chat result = chatService.create(chatName);
+
+            // then
+            assertNotNull(result);
+            assertEquals(chatName, result.name());
+            assertEquals(userId, result.createdBy());
+            assertEquals(1, result.members().size());
+            assertEquals(userId, result.members().get(0).id());
+            assertEquals(username, result.members().get(0).name());
+
+            verify(chatRepository).save(any(Chat.class));
+        }
+    }
+
+    @Test
+    void testGenerateInvitation() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String username = "user123";
+        Member member = new Member(userId, username);
+        UserContext userContext = new UserContext(userId, username, emptyList());
+
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+        InvitationResponse expectedResponse = new InvitationResponse("inv-123", "ABC12345", chatId, "Test Chat", Instant.now(), InvitationStatus.ACTIVE, userId, null);
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+            when(invitationService.generateInvitation(chatId)).thenReturn(expectedResponse);
+
+            InvitationResponse result = chatService.generateInvitation(chatId);
+
+            // then
+            assertEquals(expectedResponse, result);
+            verify(invitationService).generateInvitation(chatId);
+        }
+    }
+
+    @Test
+    void testDeleteChat() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String username = "user123";
+        Member member = new Member(userId, username);
+        UserContext userContext = new UserContext(userId, username, emptyList());
+
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+            chatService.delete(chatId);
+
+            // then
+            verify(messageRepository).deleteByChatId(chatId);
+            verify(chatRepository).deleteById(chatId);
+        }
+    }
+
+    @Test
+    void testValidateChatMembershipThrowsForbiddenWhenNotMember() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String otherUserId = "other-user";
+        Member member = new Member(otherUserId, "other");
+
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), otherUserId, Instant.now(), Instant.now());
+        when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+        // when & then
+        assertThrows(ForbiddenException.class, () -> {
+            chatService.validateChatMembership(chatId, userId);
+        });
+    }
+
+    @Test
+    void testValidateChatOwnershipThrowsForbiddenWhenNotOwner() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String ownerId = "owner-456";
+        Member member = new Member(ownerId, "owner");
+
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), ownerId, Instant.now(), Instant.now());
+        when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+        // when & then
+        assertThrows(ForbiddenException.class, () -> {
+            chatService.validateChatOwnership(chatId, userId);
+        });
+    }
+}
