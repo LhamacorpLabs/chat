@@ -5,7 +5,6 @@ import com.lhamacorp.lhamachat.api.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.api.dto.RedeemInvitationRequest;
 import com.lhamacorp.lhamachat.domain.Chat;
 import com.lhamacorp.lhamachat.service.ChatService;
-import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,11 +14,14 @@ import static org.springframework.http.HttpStatus.CREATED;
 
 @RestController
 @RequestMapping("api/chats")
-@AllArgsConstructor
 @CrossOrigin
 public class ChatController {
 
     private final ChatService service;
+
+    public ChatController(ChatService service) {
+        this.service = service;
+    }
 
     @GetMapping
     public ResponseEntity<List<Chat>> get() {

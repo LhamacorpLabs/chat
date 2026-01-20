@@ -6,7 +6,6 @@ import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Message;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
-import lombok.AllArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -18,15 +17,20 @@ import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
 
 @Service
-@AllArgsConstructor
 public class MessageService {
 
     private final MessageRepository repository;
     private final ChatService chatService;
     private final MessageDecryptionService messageDecryptionService;
 
+    public MessageService(MessageRepository repository, ChatService chatService, MessageDecryptionService messageDecryptionService) {
+        this.repository = repository;
+        this.chatService = chatService;
+        this.messageDecryptionService = messageDecryptionService;
+    }
+
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
-        chatService.validateChatMembership(chatId, UserContextHolder.get().getId());
+        chatService.validateChatMembership(chatId, UserContextHolder.get().id());
 
         limit = Math.min(limit, 100);
         Pageable pageable = PageRequest.of(0, limit + 1);
@@ -71,7 +75,7 @@ public class MessageService {
     }
 
     public MessageResponse save(String chatId, String message) {
-        String userId = UserContextHolder.get().getId();
+        String userId = UserContextHolder.get().id();
         chatService.validateChatMembership(chatId, userId);
 
         String encryptedMessage = messageDecryptionService.encryptMessage(message, chatId);

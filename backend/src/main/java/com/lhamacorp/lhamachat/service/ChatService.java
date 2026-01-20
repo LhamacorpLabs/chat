@@ -10,7 +10,6 @@ import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
-import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -20,22 +19,27 @@ import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
 
 @Service
-@AllArgsConstructor
 public class ChatService {
 
     private final ChatRepository repository;
     private final MessageRepository messageRepository;
     private final InvitationService invitationService;
 
+    public ChatService(ChatRepository repository, MessageRepository messageRepository, InvitationService invitationService) {
+        this.repository = repository;
+        this.messageRepository = messageRepository;
+        this.invitationService = invitationService;
+    }
+
     private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
 
     public List<Chat> get() {
         UserContext currentUser = UserContextHolder.get();
-        return repository.findByMembersContaining(new Member(currentUser.getId(), currentUser.getUsername()));
+        return repository.findByMembersContaining(new Member(currentUser.id(), currentUser.username()));
     }
 
     public Chat get(String id) {
-        validateChatMembership(id, UserContextHolder.get().getId());
+        validateChatMembership(id, UserContextHolder.get().id());
         return repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Chat not found"));
     }
@@ -44,18 +48,18 @@ public class ChatService {
         Ulid id = getUlid();
         Instant now = now();
         UserContext owner = UserContextHolder.get();
-        Chat toSave = new Chat(id.toString(), name, List.of(new Member(owner.getId(), owner.getUsername())), owner.getId(), now, now);
+        Chat toSave = new Chat(id.toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now);
 
         return repository.save(toSave);
     }
 
     public InvitationResponse generateInvitation(String chatId) {
-        validateChatOwnership(chatId, UserContextHolder.get().getId());
+        validateChatOwnership(chatId, UserContextHolder.get().id());
         return invitationService.generateInvitation(chatId);
     }
 
     public List<InvitationResponse> listInvitations(String chatId) {
-        validateChatOwnership(chatId, UserContextHolder.get().getId());
+        validateChatOwnership(chatId, UserContextHolder.get().id());
         return invitationService.listActiveInvitations(chatId);
     }
 
@@ -64,7 +68,7 @@ public class ChatService {
     }
 
     public void delete(String chatId) {
-        validateChatOwnership(chatId, UserContextHolder.get().getId());
+        validateChatOwnership(chatId, UserContextHolder.get().id());
         messageRepository.deleteByChatId(chatId);
         repository.deleteById(chatId);
     }

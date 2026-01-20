@@ -1,10 +1,7 @@
 package com.lhamacorp.lhamachat.client;
 
+import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.*;
@@ -12,27 +9,28 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
-import java.util.List;
 import java.util.Map;
 
 @Component
-@RequiredArgsConstructor
 public class AuthClient {
 
     private final RestTemplate rest;
+    private final String baseUrl;
 
-    @Value("${auth.api}")
-    private String BASE_URL;
+    public AuthClient(RestTemplate rest, @Value("${auth.api}") String baseUrl) {
+        this.rest = rest;
+        this.baseUrl = baseUrl;
+    }
 
     @Cacheable(value = "current", key = "#token")
-    public CurrentUser current(String token) {
+    public UserContext current(String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.add("Authorization", token);
 
         HttpEntity<Map<String, String>> entity = new HttpEntity<>(null, headers);
 
         try {
-            ResponseEntity<CurrentUser> response = rest.exchange(BASE_URL + "/users/current", HttpMethod.GET, entity, CurrentUser.class);
+            ResponseEntity<UserContext> response = rest.exchange(baseUrl + "/users/current", HttpMethod.GET, entity, UserContext.class);
 
             if (response.getStatusCode() == HttpStatus.OK) {
                 return response.getBody();
@@ -44,15 +42,6 @@ public class AuthClient {
         } catch (Exception e) {
             throw new UnauthorizedException("An error occurred: " + e.getMessage());
         }
-    }
-
-    @Data
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class CurrentUser {
-        private String id;
-        private String username;
-        private List<String> roles;
     }
 
 }

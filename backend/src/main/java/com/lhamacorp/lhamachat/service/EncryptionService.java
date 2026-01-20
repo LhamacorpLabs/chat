@@ -1,6 +1,5 @@
 package com.lhamacorp.lhamachat.service;
 
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +20,6 @@ import java.util.Base64;
  * Each chat gets a unique key derived from masterKey + chatId using HKDF-SHA256.
  */
 @Service
-@Slf4j
 public class EncryptionService {
 
     private static final String ALGORITHM = "AES";
@@ -68,7 +66,6 @@ public class EncryptionService {
 
             return Base64.getEncoder().encodeToString(encryptedWithIv);
         } catch (Exception e) {
-            log.error("Failed to encrypt message for chat {}", chatId, e);
             throw new RuntimeException("Failed to encrypt message", e);
         }
     }
@@ -99,7 +96,6 @@ public class EncryptionService {
             byte[] decryptedBytes = cipher.doFinal(encryptedBytes);
             return new String(decryptedBytes, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            log.error("Failed to decrypt message for chat {}", chatId, e);
             throw new RuntimeException("Failed to decrypt message", e);
         }
     }
@@ -121,7 +117,6 @@ public class EncryptionService {
 
             return new SecretKeySpec(chatKeyBytes, ALGORITHM);
         } catch (Exception e) {
-            log.error("Failed to derive chat key for chat {}", chatId, e);
             throw new RuntimeException("Failed to derive chat encryption key", e);
         }
     }
@@ -182,16 +177,9 @@ public class EncryptionService {
     private SecretKey initializeMasterKey(String masterKeyBase64) {
         try {
             if (masterKeyBase64 == null || masterKeyBase64.trim().isEmpty()) {
-                log.warn("No master key provided in chat_master_key environment variable. " +
-                        "Generating a temporary key. This should not be used in production!");
-
                 KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);
                 keyGenerator.init(KEY_LENGTH);
                 SecretKey tempKey = keyGenerator.generateKey();
-
-                log.warn("Generated temporary master key (Base64): {}",
-                        Base64.getEncoder().encodeToString(tempKey.getEncoded()));
-                log.warn("Set this key in chat_master_key environment variable for production use");
 
                 return tempKey;
             } else {
@@ -199,7 +187,6 @@ public class EncryptionService {
                 return new SecretKeySpec(keyBytes, ALGORITHM);
             }
         } catch (Exception e) {
-            log.error("Failed to initialize master key", e);
             throw new RuntimeException("Failed to initialize encryption master key", e);
         }
     }

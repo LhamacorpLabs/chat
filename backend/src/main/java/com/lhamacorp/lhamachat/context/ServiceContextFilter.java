@@ -1,11 +1,9 @@
 package com.lhamacorp.lhamachat.context;
 
 import com.lhamacorp.lhamachat.client.AuthClient;
-import com.lhamacorp.lhamachat.client.AuthClient.CurrentUser;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -13,10 +11,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 @Component
-@AllArgsConstructor
 public class ServiceContextFilter extends OncePerRequestFilter {
 
     private final AuthClient authClient;
+
+    public ServiceContextFilter(AuthClient authClient) {
+        this.authClient = authClient;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, jakarta.servlet.FilterChain filterChain) throws jakarta.servlet.ServletException, IOException {
@@ -36,10 +37,10 @@ public class ServiceContextFilter extends OncePerRequestFilter {
         }
 
         try {
-            CurrentUser user = extractCurrentUser(request);
+            UserContext user = extractCurrentUser(request);
 
             if (user != null) {
-                UserContextHolder.set(new UserContext(user.getId(), user.getUsername(), user.getRoles()));
+                UserContextHolder.set(new UserContext(user.id(), user.username(), user.roles()));
 
                 try {
                     filterChain.doFilter(request, response);
@@ -54,7 +55,7 @@ public class ServiceContextFilter extends OncePerRequestFilter {
         }
     }
 
-    private CurrentUser extractCurrentUser(HttpServletRequest request) {
+    private UserContext extractCurrentUser(HttpServletRequest request) {
         String token = request.getHeader("Authorization");
 
         if (token == null) {

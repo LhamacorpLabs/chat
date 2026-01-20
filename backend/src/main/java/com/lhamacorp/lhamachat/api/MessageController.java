@@ -4,7 +4,6 @@ import com.lhamacorp.lhamachat.api.dto.CreateMessageRequest;
 import com.lhamacorp.lhamachat.api.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.service.MessageService;
-import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,11 +11,14 @@ import static org.springframework.http.HttpStatus.CREATED;
 
 @RestController
 @RequestMapping("api/chats/{chatId}/messages")
-@AllArgsConstructor
 @CrossOrigin
 public class MessageController {
 
     private final MessageService service;
+
+    public MessageController(MessageService service) {
+        this.service = service;
+    }
 
     @GetMapping
     public ResponseEntity<PagedMessageResponse> get(@PathVariable String chatId,

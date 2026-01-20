@@ -13,7 +13,6 @@ import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.InvitationCodeRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
@@ -24,18 +23,22 @@ import static com.lhamacorp.lhamachat.domain.InvitationStatus.ACTIVE;
 import static java.time.Instant.now;
 
 @Service
-@RequiredArgsConstructor
 public class InvitationService {
 
     private final InvitationCodeRepository invitationRepository;
     private final ChatRepository chatRepository;
+
+    public InvitationService(InvitationCodeRepository invitationRepository, ChatRepository chatRepository) {
+        this.invitationRepository = invitationRepository;
+        this.chatRepository = chatRepository;
+    }
 
     private static final String CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom random = new SecureRandom();
     private static final int CODE_LENGTH = 8;
 
     public InvitationResponse generateInvitation(String chatId) {
-        String currentUserId = UserContextHolder.get().getId();
+        String currentUserId = UserContextHolder.get().id();
 
         Chat chat = chatRepository.findById(chatId)
                 .orElseThrow(() -> new NotFoundException("Chat not found"));
@@ -62,7 +65,7 @@ public class InvitationService {
     }
 
     public List<InvitationResponse> listActiveInvitations(String chatId) {
-        String currentUserId = UserContextHolder.get().getId();
+        String currentUserId = UserContextHolder.get().id();
 
         Chat chat = chatRepository.findById(chatId)
                 .orElseThrow(() -> new NotFoundException("Chat not found"));
@@ -81,7 +84,7 @@ public class InvitationService {
 
     public Chat redeemInvitation(String code) {
         UserContext user = UserContextHolder.get();
-        Member currentMember = new Member(user.getId(), user.getUsername());
+        Member currentMember = new Member(user.id(), user.username());
 
         InvitationCode invitation = invitationRepository.findByCode(code)
                 .orElseThrow(() -> new NotFoundException("Invalid invitation code"));
