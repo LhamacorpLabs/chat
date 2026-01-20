@@ -10,6 +10,8 @@ import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -53,6 +55,12 @@ public class ChatService {
         return repository.save(toSave);
     }
 
+    @Cacheable(value = "chatMetadata", key = "#id")
+    public Chat getMetadata(String id) {
+        return get(id);
+    }
+
+    @CacheEvict(value = "chatMetadata", key = "#id")
     public void updateLastMessage(String id, Instant date) {
         repository.updateLastMessageAt(id, date);
     }

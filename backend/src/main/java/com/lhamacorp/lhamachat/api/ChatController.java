@@ -1,6 +1,7 @@
 package com.lhamacorp.lhamachat.api;
 
 import com.lhamacorp.lhamachat.api.dto.ChatCreateRequest;
+import com.lhamacorp.lhamachat.api.dto.ChatMetadataResponse;
 import com.lhamacorp.lhamachat.api.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.api.dto.RedeemInvitationRequest;
 import com.lhamacorp.lhamachat.domain.Chat;
@@ -36,6 +37,12 @@ public class ChatController {
     @PostMapping
     public ResponseEntity<Chat> create(@RequestBody ChatCreateRequest request) {
         return ResponseEntity.status(CREATED).body(service.create(request.name()));
+    }
+
+    @GetMapping("{id}/metadata")
+    public ResponseEntity<ChatMetadataResponse> getMetadata(@PathVariable String id) {
+        Chat chat = service.getMetadata(id);
+        return ResponseEntity.ok(new ChatMetadataResponse(chat.id(), chat.lastMessageAt()));
     }
 
     @PostMapping("{id}/invitations")
