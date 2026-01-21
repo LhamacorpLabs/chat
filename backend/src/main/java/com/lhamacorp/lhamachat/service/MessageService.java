@@ -1,14 +1,13 @@
 package com.lhamacorp.lhamachat.service;
 
 import com.github.f4b6a3.ulid.Ulid;
-import com.lhamacorp.lhamachat.api.dto.MessageResponse;
-import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Message;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;

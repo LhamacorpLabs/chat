@@ -1,8 +1,8 @@
-package com.lhamacorp.lhamachat.api;
+package com.lhamacorp.lhamachat.api.message;
 
-import com.lhamacorp.lhamachat.api.dto.CreateMessageRequest;
-import com.lhamacorp.lhamachat.api.dto.MessageResponse;
-import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.CreateMessageRequest;
+import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.service.MessageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

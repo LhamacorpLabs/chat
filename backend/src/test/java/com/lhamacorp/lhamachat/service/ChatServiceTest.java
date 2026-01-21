@@ -1,6 +1,6 @@
 package com.lhamacorp.lhamachat.service;
 
-import com.lhamacorp.lhamachat.api.dto.InvitationResponse;
+import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Chat;

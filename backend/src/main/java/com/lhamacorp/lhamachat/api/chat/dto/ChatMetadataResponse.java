@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.api.dto;
+package com.lhamacorp.lhamachat.api.chat.dto;
 
 import java.time.Instant;
 

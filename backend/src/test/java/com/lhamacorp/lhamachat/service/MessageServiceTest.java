@@ -1,7 +1,7 @@
 package com.lhamacorp.lhamachat.service;
 
-import com.lhamacorp.lhamachat.api.dto.MessageResponse;
-import com.lhamacorp.lhamachat.api.dto.PagedMessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Message;

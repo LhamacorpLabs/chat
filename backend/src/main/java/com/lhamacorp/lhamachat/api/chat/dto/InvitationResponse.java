@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.api.dto;
+package com.lhamacorp.lhamachat.api.chat.dto;
 
 import com.lhamacorp.lhamachat.domain.InvitationStatus;
 
