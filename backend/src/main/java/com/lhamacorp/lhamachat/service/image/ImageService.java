@@ -38,7 +38,8 @@ public class ImageService {
 
         Map<String, String> metadata = Map.of(
                 "ContentType", content.getContentType(),
-                "filename", content.getOriginalFilename()
+                "filename", content.getOriginalFilename(),
+                "size", String.valueOf(content.getSize())
         );
 
         return repository.save(new Image(id.toString(), imageBase64, metadata, UserContextHolder.get().id(), now));
