@@ -6,6 +6,7 @@ public record MessageResponse(
         String id,
         String chatId,
         String userId,
+        String username,
         String message,
         Instant createdAt
 ) {

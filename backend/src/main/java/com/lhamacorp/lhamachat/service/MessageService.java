@@ -4,6 +4,8 @@ import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.Chat;
+import com.lhamacorp.lhamachat.domain.Member;
 import com.lhamacorp.lhamachat.domain.Message;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
@@ -32,7 +34,7 @@ public class MessageService {
     }
 
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
-        chatService.validateChatMembership(chatId, UserContextHolder.get().id());
+        Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
 
         limit = Math.min(limit, 100);
         Pageable pageable = PageRequest.of(0, limit + 1);
@@ -60,6 +62,7 @@ public class MessageService {
                     message.id(),
                     message.chatId(),
                     message.userId(),
+                    mapUsername(message.userId(), chat),
                     decryptedContent,
                     message.createdAt()
             );
@@ -78,7 +81,7 @@ public class MessageService {
 
     public MessageResponse save(String chatId, String message) {
         String userId = UserContextHolder.get().id();
-        chatService.validateChatMembership(chatId, userId);
+        Chat chat = chatService.validateChatMembership(chatId, userId);
 
         String encryptedMessage = encryptService.encryptMessage(message, chatId);
 
@@ -98,6 +101,7 @@ public class MessageService {
                 saved.id(),
                 saved.chatId(),
                 saved.userId(),
+                mapUsername(saved.id(), chat),
                 message,
                 saved.createdAt()
         );
@@ -106,7 +110,7 @@ public class MessageService {
     @CacheEvict(value = "decryptedMessages", key = "#messageId")
     public MessageResponse delete(String chatId, String messageId) {
         String userId = UserContextHolder.get().id();
-        chatService.validateChatMembership(chatId, userId);
+        Chat chat = chatService.validateChatMembership(chatId, userId);
 
         String deletedMessage = "[deleted message]";
 
@@ -124,9 +128,18 @@ public class MessageService {
                 updated.id(),
                 updated.chatId(),
                 updated.userId(),
+                mapUsername(updated.userId(), chat),
                 deletedMessage,
                 updated.createdAt()
         );
+    }
+
+    private String mapUsername(String userId, Chat chat) {
+        return chat.members().stream()
+                .filter(member -> member.id().equals(userId))
+                .findFirst()
+                .map(Member::name)
+                .orElse("[non-member]");
     }
 
 }
