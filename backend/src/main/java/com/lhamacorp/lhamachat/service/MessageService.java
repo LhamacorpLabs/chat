@@ -101,7 +101,7 @@ public class MessageService {
                 saved.id(),
                 saved.chatId(),
                 saved.userId(),
-                mapUsername(saved.id(), chat),
+                mapUsername(saved.userId(), chat),
                 message,
                 saved.createdAt()
         );
@@ -139,7 +139,7 @@ public class MessageService {
                 .filter(member -> member.id().equals(userId))
                 .findFirst()
                 .map(Member::name)
-                .orElse("[non-member]");
+                .orElse("[ex-member]");
     }
 
 }

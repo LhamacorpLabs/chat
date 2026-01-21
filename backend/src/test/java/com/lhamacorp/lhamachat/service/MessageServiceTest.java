@@ -4,6 +4,8 @@ import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.Chat;
+import com.lhamacorp.lhamachat.domain.Member;
 import com.lhamacorp.lhamachat.domain.Message;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +50,9 @@ class MessageServiceTest {
         int limit = 10;
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
         Message message1 = new Message("msg-1", chatId, userId, "encrypted1", Instant.now());
         Message message2 = new Message("msg-2", chatId, userId, "encrypted2", Instant.now());
         List<Message> messages = List.of(message1, message2);
@@ -58,6 +63,7 @@ class MessageServiceTest {
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
             when(messageRepository.findByChatIdOrderByIdDesc(chatId, pageable)).thenReturn(messages);
             when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
             when(messageDecryptionService.getDecryptedMessage(message2, chatId)).thenReturn("decrypted2");
@@ -68,7 +74,9 @@ class MessageServiceTest {
             assertNotNull(result);
             assertEquals(2, result.messages().size());
             assertEquals("decrypted1", result.messages().get(0).message());
+            assertEquals("user123", result.messages().get(0).username());
             assertEquals("decrypted2", result.messages().get(1).message());
+            assertEquals("user123", result.messages().get(1).username());
             assertFalse(result.hasMore());
 
             verify(chatService).validateChatMembership(chatId, userId);
@@ -84,6 +92,9 @@ class MessageServiceTest {
         int limit = 10;
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
         Message message1 = new Message("msg-1", chatId, userId, "encrypted1", Instant.now());
         List<Message> messages = List.of(message1);
 
@@ -93,6 +104,7 @@ class MessageServiceTest {
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
             when(messageRepository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, after, pageable)).thenReturn(messages);
             when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
 
@@ -102,6 +114,7 @@ class MessageServiceTest {
             assertNotNull(result);
             assertEquals(1, result.messages().size());
             assertEquals("decrypted1", result.messages().get(0).message());
+            assertEquals("user123", result.messages().get(0).username());
             assertFalse(result.hasMore());
 
             verify(chatService).validateChatMembership(chatId, userId);
@@ -117,12 +130,16 @@ class MessageServiceTest {
         String encryptedMessage = "encrypted-hello";
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
         Message savedMessage = new Message("msg-123", chatId, userId, encryptedMessage, Instant.now());
 
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
             when(messageDecryptionService.encryptMessage(messageText, chatId)).thenReturn(encryptedMessage);
             when(messageRepository.save(any(Message.class))).thenReturn(savedMessage);
 
@@ -133,9 +150,11 @@ class MessageServiceTest {
             assertEquals("msg-123", result.id());
             assertEquals(chatId, result.chatId());
             assertEquals(userId, result.userId());
+            assertEquals("user123", result.username());
             assertEquals(messageText, result.message());
 
             verify(chatService).validateChatMembership(chatId, userId);
+            verify(chatService).updateLastMessage(eq(chatId), any(Instant.class));
             verify(messageDecryptionService).encryptMessage(messageText, chatId);
             verify(messageRepository).save(any(Message.class));
         }
@@ -149,10 +168,14 @@ class MessageServiceTest {
         int limit = 200; // Above maximum of 100
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
             when(messageRepository.findByChatIdOrderByIdDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
 
             messageService.get(chatId, limit, null, null);
