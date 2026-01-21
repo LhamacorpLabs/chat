@@ -71,11 +71,16 @@ public class ChatService {
         return chat.members();
     }
 
-    public Chat removeMember(String id, String memberId) {
-        Chat chat = validateChatOwnership(id, UserContextHolder.get().id());
+    public Chat removeMemberOrLeave(String id, String memberId) {
+        Chat chat = validateChatMembership(id, UserContextHolder.get().id());
+        String currentUserId = UserContextHolder.get().id();
 
-        if (memberId.equals(UserContextHolder.get().id())) {
-            throw new BadRequestException("Chat owner cannot remove himself");
+        if (memberId.equals(chat.createdBy())) {
+            throw new BadRequestException("Chat owner cannot be removed");
+        }
+
+        if (!memberId.equals(currentUserId) && !currentUserId.equals(chat.createdBy())) {
+            throw new ForbiddenException(FORBIDDEN_ERROR);
         }
 
         chat.members().removeIf(member -> member.id().equals(memberId));

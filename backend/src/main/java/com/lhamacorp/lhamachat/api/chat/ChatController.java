@@ -51,7 +51,7 @@ public class ChatController {
 
     @PutMapping("{id}/members/{memberId}/remove")
     public ResponseEntity<Chat> removeMember(@PathVariable String id, @PathVariable String memberId) {
-        return ResponseEntity.ok(service.removeMember(id, memberId));
+        return ResponseEntity.ok(service.removeMemberOrLeave(id, memberId));
     }
 
     @DeleteMapping("{id}")

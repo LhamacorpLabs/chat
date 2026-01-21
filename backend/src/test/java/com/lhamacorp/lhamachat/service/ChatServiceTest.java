@@ -6,6 +6,7 @@ import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Chat;
 import com.lhamacorp.lhamachat.domain.InvitationStatus;
 import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
@@ -16,6 +17,7 @@ import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -204,5 +206,166 @@ class ChatServiceTest {
         assertThrows(ForbiddenException.class, () -> {
             chatService.validateChatOwnership(chatId, userId);
         });
+    }
+
+    @Test
+    void testOwnerCanRemoveOtherMembers() {
+        // given
+        String chatId = "chat-123";
+        String ownerId = "owner-456";
+        String memberId = "member-789";
+        String memberToRemoveId = "remove-me-123";
+
+        Member owner = new Member(ownerId, "owner");
+        Member member = new Member(memberId, "member");
+        Member memberToRemove = new Member(memberToRemoveId, "removeMe");
+
+        List<Member> members = new ArrayList<>(List.of(owner, member, memberToRemove));
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+
+        UserContext ownerContext = new UserContext(ownerId, "owner", emptyList());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(ownerContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+            when(chatRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            Chat result = chatService.removeMemberOrLeave(chatId, memberToRemoveId);
+
+            // then
+            assertEquals(2, result.members().size());
+            assertFalse(result.members().stream().anyMatch(m -> m.id().equals(memberToRemoveId)));
+            assertTrue(result.members().stream().anyMatch(m -> m.id().equals(ownerId)));
+            assertTrue(result.members().stream().anyMatch(m -> m.id().equals(memberId)));
+
+            verify(chatRepository).findById(chatId);
+            verify(chatRepository).save(any(Chat.class));
+        }
+    }
+
+    @Test
+    void testNonOwnerCanRemoveThemselves() {
+        // given
+        String chatId = "chat-123";
+        String ownerId = "owner-456";
+        String memberId = "member-789";
+
+        Member owner = new Member(ownerId, "owner");
+        Member member = new Member(memberId, "member");
+
+        List<Member> members = new ArrayList<>(List.of(owner, member));
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+
+        UserContext memberContext = new UserContext(memberId, "member", emptyList());
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(memberContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+            when(chatRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            Chat result = chatService.removeMemberOrLeave(chatId, memberId);
+
+            // then
+            assertEquals(1, result.members().size());
+            assertFalse(result.members().stream().anyMatch(m -> m.id().equals(memberId)));
+            assertTrue(result.members().stream().anyMatch(m -> m.id().equals(ownerId)));
+
+            verify(chatRepository).findById(chatId);
+            verify(chatRepository).save(any(Chat.class));
+        }
+    }
+
+    @Test
+    void testNonOwnerCannotRemoveOtherMembers() {
+        // given
+        String chatId = "chat-123";
+        String ownerId = "owner-456";
+        String memberId = "member-789";
+        String otherMemberId = "other-member-101";
+
+        Member owner = new Member(ownerId, "owner");
+        Member member = new Member(memberId, "member");
+        Member otherMember = new Member(otherMemberId, "otherMember");
+
+        List<Member> members = new ArrayList<>(List.of(owner, member, otherMember));
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+
+        UserContext memberContext = new UserContext(memberId, "member", emptyList());
+
+        // when & then
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(memberContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+            assertThrows(ForbiddenException.class, () -> {
+                chatService.removeMemberOrLeave(chatId, otherMemberId);
+            });
+
+            verify(chatRepository).findById(chatId);
+            verify(chatRepository, never()).save(any(Chat.class));
+        }
+    }
+
+    @Test
+    void testCannotRemoveChatOwner() {
+        // given
+        String chatId = "chat-123";
+        String ownerId = "owner-456";
+        String memberId = "member-789";
+
+        Member owner = new Member(ownerId, "owner");
+        Member member = new Member(memberId, "member");
+
+        List<Member> members = new ArrayList<>(List.of(owner, member));
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+
+        UserContext memberContext = new UserContext(memberId, "member", emptyList());
+
+        // when & then - Non-owner trying to remove owner
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(memberContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+            assertThrows(BadRequestException.class, () -> {
+                chatService.removeMemberOrLeave(chatId, ownerId);
+            });
+
+            verify(chatRepository).findById(chatId);
+            verify(chatRepository, never()).save(any(Chat.class));
+        }
+    }
+
+    @Test
+    void testOwnerCannotRemoveThemselves() {
+        // given
+        String chatId = "chat-123";
+        String ownerId = "owner-456";
+
+        Member owner = new Member(ownerId, "owner");
+
+        List<Member> members = new ArrayList<>(List.of(owner));
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+
+        UserContext ownerContext = new UserContext(ownerId, "owner", emptyList());
+
+        // when & then - Owner trying to remove themselves
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(ownerContext);
+
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+            assertThrows(BadRequestException.class, () -> {
+                chatService.removeMemberOrLeave(chatId, ownerId);
+            });
+
+            verify(chatRepository).findById(chatId);
+            verify(chatRepository, never()).save(any(Chat.class));
+        }
     }
 }
