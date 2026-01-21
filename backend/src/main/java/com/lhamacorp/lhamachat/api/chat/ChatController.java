@@ -3,6 +3,7 @@ package com.lhamacorp.lhamachat.api.chat;
 import com.lhamacorp.lhamachat.api.chat.dto.ChatCreateRequest;
 import com.lhamacorp.lhamachat.api.chat.dto.ChatMetadataResponse;
 import com.lhamacorp.lhamachat.domain.Chat;
+import com.lhamacorp.lhamachat.domain.Member;
 import com.lhamacorp.lhamachat.service.ChatService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -41,6 +42,16 @@ public class ChatController {
     public ResponseEntity<ChatMetadataResponse> getMetadata(@PathVariable String id) {
         Chat chat = service.getMetadata(id);
         return ResponseEntity.ok(new ChatMetadataResponse(chat.id(), chat.lastMessageAt()));
+    }
+
+    @GetMapping("{id}/members")
+    public ResponseEntity<List<Member>> removeMember(@PathVariable String id) {
+        return ResponseEntity.ok(service.getMembers(id));
+    }
+
+    @PutMapping("{id}/members/{memberId}/remove")
+    public ResponseEntity<Chat> removeMember(@PathVariable String id, @PathVariable String memberId) {
+        return ResponseEntity.ok(service.removeMember(id, memberId));
     }
 
     @DeleteMapping("{id}")

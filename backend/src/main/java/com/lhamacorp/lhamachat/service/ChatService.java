@@ -6,6 +6,7 @@ import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.Chat;
 import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
@@ -65,6 +66,22 @@ public class ChatService {
         repository.updateLastMessageAt(id, date);
     }
 
+    public List<Member> getMembers(String id) {
+        Chat chat = validateChatMembership(id, UserContextHolder.get().id());
+        return chat.members();
+    }
+
+    public Chat removeMember(String id, String memberId) {
+        Chat chat = validateChatOwnership(id, UserContextHolder.get().id());
+
+        if (memberId.equals(UserContextHolder.get().id())) {
+            throw new BadRequestException("Chat owner cannot remove himself");
+        }
+
+        chat.members().removeIf(member -> member.id().equals(memberId));
+        return repository.save(chat);
+    }
+
     public InvitationResponse generateInvitation(String chatId) {
         validateChatOwnership(chatId, UserContextHolder.get().id());
         return invitationService.generateInvitation(chatId);
@@ -85,20 +102,24 @@ public class ChatService {
         repository.deleteById(chatId);
     }
 
-    public void validateChatMembership(String chatId, String requestedBy) {
+    public Chat validateChatMembership(String chatId, String requestedBy) {
         Chat chat = repository.findById(chatId).orElse(null);
 
         if (chat == null || !chat.members().stream().map(Member::id).toList().contains(requestedBy)) {
             throw new ForbiddenException(FORBIDDEN_ERROR);
         }
+
+        return chat;
     }
 
-    public void validateChatOwnership(String chatId, String requestedBy) {
+    public Chat validateChatOwnership(String chatId, String requestedBy) {
         Chat chat = repository.findById(chatId).orElse(null);
 
         if (chat == null || !chat.createdBy().equals(requestedBy)) {
             throw new ForbiddenException(FORBIDDEN_ERROR);
         }
+
+        return chat;
     }
 
 }
