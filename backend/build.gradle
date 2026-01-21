@@ -27,6 +27,8 @@ dependencies {
     implementation 'net.javacrumbs.shedlock:shedlock-spring:6.+'
     implementation 'net.javacrumbs.shedlock:shedlock-provider-mongo:6.+'
 
+    implementation 'org.apache.tika:tika-core:3.2.3'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

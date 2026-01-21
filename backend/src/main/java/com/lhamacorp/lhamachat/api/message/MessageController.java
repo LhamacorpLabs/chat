@@ -20,6 +20,11 @@ public class MessageController {
         this.service = service;
     }
 
+    @GetMapping("{messageId}")
+    public ResponseEntity<MessageResponse> get(@PathVariable String chatId, @PathVariable String messageId) {
+        return ResponseEntity.ok(service.get(chatId, messageId));
+    }
+
     @GetMapping
     public ResponseEntity<PagedMessageResponse> get(@PathVariable String chatId,
                                                     @RequestParam(defaultValue = "10") int limit,

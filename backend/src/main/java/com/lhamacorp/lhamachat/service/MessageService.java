@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
@@ -31,6 +32,19 @@ public class MessageService {
         this.repository = repository;
         this.chatService = chatService;
         this.encryptService = encryptService;
+    }
+
+    public MessageResponse get(String chatId, String messageId) {
+        Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
+        Message message = repository.findById(messageId).orElseThrow(() -> new NotFoundException("Message not found"));
+
+        return new MessageResponse(
+                message.id(),
+                message.chatId(),
+                message.userId(),
+                mapUsername(message.userId(), chat),
+                encryptService.getDecryptedMessage(message, message.chatId()),
+                message.createdAt());
     }
 
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
