@@ -12,3 +12,17 @@ auth:
 chat:
   encryption:
     master-key: ${chat_master_key:}
+
+management:
+  info:
+    git:
+      mode: simple
+  endpoints:
+    web:
+      exposure:
+        include: info,health
+      cors:
+        allowed-origins: "*"
+        allowed-methods: GET
+        allowed-headers: "*"
+        max-age: 3600
