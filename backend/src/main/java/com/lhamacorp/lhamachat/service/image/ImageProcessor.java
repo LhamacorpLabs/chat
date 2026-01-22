@@ -22,7 +22,7 @@ public class ImageProcessor {
 
     private final Tika tika = new Tika();
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/gif");
-    private static final int MAX_WIDTH = 1024;
+    private static final int MAX_WIDTH = 1920;
 
     public String validateAndProcess(MultipartFile file) {
         String mimeType = validate(file);
