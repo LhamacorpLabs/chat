@@ -11,6 +11,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
@@ -37,8 +38,8 @@ public class ImageService {
         Instant now = now();
 
         Map<String, String> metadata = Map.of(
-                "ContentType", content.getContentType(),
-                "filename", content.getOriginalFilename(),
+                "ContentType", Objects.requireNonNull(content.getContentType()),
+                "filename", Objects.requireNonNull(content.getOriginalFilename()),
                 "size", String.valueOf(content.getSize())
         );
 

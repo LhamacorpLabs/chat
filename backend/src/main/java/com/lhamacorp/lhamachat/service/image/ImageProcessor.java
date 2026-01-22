@@ -9,6 +9,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,72 +21,87 @@ import java.util.Set;
 public class ImageProcessor {
 
     private final Tika tika = new Tika();
-    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/jpg", "image/png", "image/gif");
+    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/gif");
+    private static final int MAX_WIDTH = 1024;
 
-    public String validateAndProcess(MultipartFile content) {
-        validate(content);
+    public String validateAndProcess(MultipartFile file) {
+        String mimeType = validate(file);
 
         try {
-            BufferedImage image = ImageIO.read(content.getInputStream());
-            if (image == null) {
-                throw new IllegalArgumentException("Invalid image");
+            BufferedImage sourceImage = ImageIO.read(file.getInputStream());
+            if (sourceImage == null) {
+                throw new IllegalArgumentException("Invalid image data");
             }
 
-            // Scale if too large (e.g., max 1024px width)
-            int maxWidth = 1024;
-            if (image.getWidth() > maxWidth) {
-                double scale = (double) maxWidth / image.getWidth();
-                int newHeight = (int) (image.getHeight() * scale);
-                BufferedImage scaled = new BufferedImage(maxWidth, newHeight, BufferedImage.TYPE_INT_RGB);
-                scaled.getGraphics().drawImage(image, 0, 0, maxWidth, newHeight, null);
-                image = scaled;
-            }
+            BufferedImage processedImage = scaleIfNeeded(sourceImage);
 
-            // Determine format from filename
-            String formatName = getFormatName(content.getOriginalFilename());
+            String formatName = mimeType.split("/")[1];
 
-            // Compress and write to bytes
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName(formatName);
-            if (!writers.hasNext()) {
-                throw new IllegalArgumentException("No writer for " + formatName);
-            }
-            ImageWriter writer = writers.next();
-            try (ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
-                writer.setOutput(ios);
-                ImageWriteParam param = writer.getDefaultWriteParam();
-                if (param.canWriteCompressed()) {
-                    param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-                    param.setCompressionQuality(0.8f);
-                }
-                writer.write(null, new IIOImage(image, null, null), param);
-            } finally {
-                writer.dispose();
-            }
+            byte[] imageBytes = compress(processedImage, formatName);
+            return Base64.getEncoder().encodeToString(imageBytes);
 
-            return Base64.getEncoder().encodeToString(baos.toByteArray());
         } catch (IOException e) {
             throw new RuntimeException("Image processing failed", e);
         }
     }
 
-    private String getFormatName(String filename) {
-        String lower = filename.toLowerCase();
-        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "jpeg";
-        if (lower.endsWith(".png")) return "png";
-        if (lower.endsWith(".gif")) return "gif";
-        throw new IllegalArgumentException("Unsupported format: " + filename);
+    private BufferedImage scaleIfNeeded(BufferedImage source) {
+        if (source.getWidth() <= MAX_WIDTH) {
+            return source;
+        }
+
+        double ratio = (double) MAX_WIDTH / source.getWidth();
+        int targetHeight = (int) (source.getHeight() * ratio);
+
+        int type = source.getTransparency() == Transparency.OPAQUE ?
+                BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
+
+        BufferedImage scaled = new BufferedImage(MAX_WIDTH, targetHeight, type);
+        Graphics2D g2d = scaled.createGraphics();
+        try {
+            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2d.drawImage(source, 0, 0, MAX_WIDTH, targetHeight, null);
+        } finally {
+            g2d.dispose();
+        }
+        return scaled;
     }
 
-    private void validate(MultipartFile content) {
-        try {
-            String detectedType = tika.detect(content.getInputStream(), content.getOriginalFilename());
-            if (!ALLOWED_TYPES.contains(detectedType)) {
-                throw new IllegalArgumentException("Invalid content type: " + detectedType);
+    private byte[] compress(BufferedImage image, String formatName) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+
+        if ("jpeg".equalsIgnoreCase(formatName) || "jpg".equalsIgnoreCase(formatName)) {
+            Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+            if (writers.hasNext()) {
+                ImageWriter writer = writers.next();
+                try (ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
+                    writer.setOutput(ios);
+                    ImageWriteParam param = writer.getDefaultWriteParam();
+                    if (param.canWriteCompressed()) {
+                        param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                        param.setCompressionQuality(0.8f);
+                    }
+                    writer.write(null, new IIOImage(image, null, null), param);
+                    return baos.toByteArray();
+                } finally {
+                    writer.dispose();
+                }
             }
+        }
+
+        ImageIO.write(image, formatName, baos);
+        return baos.toByteArray();
+    }
+
+    private String validate(MultipartFile file) {
+        try {
+            String detectedType = tika.detect(file.getInputStream());
+            if (!ALLOWED_TYPES.contains(detectedType)) {
+                throw new IllegalArgumentException("Unsupported file type: " + detectedType);
+            }
+            return detectedType;
         } catch (IOException e) {
-            throw new IllegalArgumentException("Failed to detect content type", e);
+            throw new IllegalArgumentException("Could not verify file type", e);
         }
     }
-
 }
