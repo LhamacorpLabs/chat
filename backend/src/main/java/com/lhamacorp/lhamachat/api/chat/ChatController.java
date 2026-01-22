@@ -2,9 +2,9 @@ package com.lhamacorp.lhamachat.api.chat;
 
 import com.lhamacorp.lhamachat.api.chat.dto.ChatCreateRequest;
 import com.lhamacorp.lhamachat.api.chat.dto.ChatMetadataResponse;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.Member;
-import com.lhamacorp.lhamachat.service.ChatService;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.chat.Member;
+import com.lhamacorp.lhamachat.service.chat.ChatService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

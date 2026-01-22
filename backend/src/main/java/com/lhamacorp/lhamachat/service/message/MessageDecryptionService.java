@@ -1,6 +1,6 @@
-package com.lhamacorp.lhamachat.service;
+package com.lhamacorp.lhamachat.service.message;
 
-import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.domain.message.Message;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 

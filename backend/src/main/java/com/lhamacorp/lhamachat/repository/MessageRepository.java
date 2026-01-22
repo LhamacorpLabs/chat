@@ -1,6 +1,6 @@
 package com.lhamacorp.lhamachat.repository;
 
-import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.domain.message.Message;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;

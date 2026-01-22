@@ -2,8 +2,8 @@ package com.lhamacorp.lhamachat.api.chat;
 
 import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.api.chat.dto.RedeemInvitationRequest;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.service.ChatService;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.service.chat.ChatService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

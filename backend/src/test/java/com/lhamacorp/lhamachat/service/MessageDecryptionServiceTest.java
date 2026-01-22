@@ -1,6 +1,8 @@
 package com.lhamacorp.lhamachat.service;
 
-import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.domain.message.Message;
+import com.lhamacorp.lhamachat.service.message.EncryptionService;
+import com.lhamacorp.lhamachat.service.message.MessageDecryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;

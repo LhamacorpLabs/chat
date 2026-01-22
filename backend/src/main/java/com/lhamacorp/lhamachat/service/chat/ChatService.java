@@ -1,16 +1,17 @@
-package com.lhamacorp.lhamachat.service;
+package com.lhamacorp.lhamachat.service.chat;
 
 import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
+import com.lhamacorp.lhamachat.service.invitation.InvitationService;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;

@@ -2,7 +2,7 @@ package com.lhamacorp.lhamachat.service.image;
 
 import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
-import com.lhamacorp.lhamachat.domain.Image;
+import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.ImageRepository;
 import org.springframework.cache.annotation.Cacheable;

@@ -1,6 +1,6 @@
 package com.lhamacorp.lhamachat.api.chat.dto;
 
-import com.lhamacorp.lhamachat.domain.InvitationStatus;
+import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
 
 import java.time.Instant;
 

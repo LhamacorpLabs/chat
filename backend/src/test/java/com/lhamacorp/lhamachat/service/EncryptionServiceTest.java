@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service;
 
+import com.lhamacorp.lhamachat.service.message.EncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

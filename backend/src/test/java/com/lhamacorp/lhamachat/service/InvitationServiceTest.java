@@ -3,15 +3,16 @@ package com.lhamacorp.lhamachat.service;
 import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.InvitationCode;
-import com.lhamacorp.lhamachat.domain.InvitationStatus;
-import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.invitation.Invitation;
+import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
+import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
-import com.lhamacorp.lhamachat.repository.InvitationCodeRepository;
+import com.lhamacorp.lhamachat.repository.InvitationRepository;
+import com.lhamacorp.lhamachat.service.invitation.InvitationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -29,7 +30,7 @@ import static org.mockito.Mockito.*;
 class InvitationServiceTest {
 
     @Mock
-    private InvitationCodeRepository invitationRepository;
+    private InvitationRepository invitationRepository;
 
     @Mock
     private ChatRepository chatRepository;
@@ -59,9 +60,9 @@ class InvitationServiceTest {
 
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(invitationRepository.existsByCode(any())).thenReturn(false);
-            when(invitationRepository.save(any(InvitationCode.class))).thenAnswer(invocation -> {
-                InvitationCode invitation = invocation.getArgument(0);
-                return new InvitationCode(
+            when(invitationRepository.save(any(Invitation.class))).thenAnswer(invocation -> {
+                Invitation invitation = invocation.getArgument(0);
+                return new Invitation(
                         "inv-123",
                         generatedCode,
                         invitation.chatId(),
@@ -132,7 +133,7 @@ class InvitationServiceTest {
         String userId = "user-123";
         String chatName = "Test Chat";
 
-        InvitationCode invitation = new InvitationCode("inv-123", code, chatId, "owner-456", now(), InvitationStatus.ACTIVE, null);
+        Invitation invitation = new Invitation("inv-123", code, chatId, "owner-456", now(), InvitationStatus.ACTIVE, null);
         Chat chat = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
@@ -143,7 +144,7 @@ class InvitationServiceTest {
             when(invitationRepository.findByCode(code)).thenReturn(Optional.of(invitation));
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(chatRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(invitationRepository.save(any(InvitationCode.class))).thenAnswer(invocation -> invocation.getArgument(0));
+            when(invitationRepository.save(any(Invitation.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
             Chat result = invitationService.redeemInvitation(code);
 
@@ -179,7 +180,7 @@ class InvitationServiceTest {
         String code = "ABC12345";
         String userId = "user-123";
 
-        InvitationCode usedInvitation = new InvitationCode("inv-123", code, "chat-123", "owner-456", now(), InvitationStatus.USED, "other-user");
+        Invitation usedInvitation = new Invitation("inv-123", code, "chat-123", "owner-456", now(), InvitationStatus.USED, "other-user");
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when & then

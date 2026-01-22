@@ -1,18 +1,18 @@
-package com.lhamacorp.lhamachat.service;
+package com.lhamacorp.lhamachat.service.invitation;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.InvitationCode;
-import com.lhamacorp.lhamachat.domain.InvitationStatus;
-import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.invitation.Invitation;
+import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
+import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.ChatRepository;
-import com.lhamacorp.lhamachat.repository.InvitationCodeRepository;
+import com.lhamacorp.lhamachat.repository.InvitationRepository;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -21,17 +21,17 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 
-import static com.lhamacorp.lhamachat.domain.InvitationStatus.ACTIVE;
+import static com.lhamacorp.lhamachat.domain.invitation.InvitationStatus.ACTIVE;
 import static java.time.Instant.now;
 import static java.time.temporal.ChronoUnit.DAYS;
 
 @Service
 public class InvitationService {
 
-    private final InvitationCodeRepository invitationRepository;
+    private final InvitationRepository invitationRepository;
     private final ChatRepository chatRepository;
 
-    public InvitationService(InvitationCodeRepository invitationRepository, ChatRepository chatRepository) {
+    public InvitationService(InvitationRepository invitationRepository, ChatRepository chatRepository) {
         this.invitationRepository = invitationRepository;
         this.chatRepository = chatRepository;
     }
@@ -53,7 +53,7 @@ public class InvitationService {
 
         String code = generateUniqueCode();
 
-        InvitationCode invitation = new InvitationCode(
+        Invitation invitation = new Invitation(
                 UlidCreator.getUlid().toString(),
                 code,
                 chatId,
@@ -63,7 +63,7 @@ public class InvitationService {
                 null
         );
 
-        InvitationCode saved = invitationRepository.save(invitation);
+        Invitation saved = invitationRepository.save(invitation);
 
         return mapToResponse(saved, chat.name());
     }
@@ -78,7 +78,7 @@ public class InvitationService {
             throw new UnauthorizedException("Only chat owners can view invitation codes");
         }
 
-        List<InvitationCode> activeInvitations = invitationRepository
+        List<Invitation> activeInvitations = invitationRepository
                 .findByChatIdAndStatus(chatId, ACTIVE);
 
         return activeInvitations.stream()
@@ -90,7 +90,7 @@ public class InvitationService {
         UserContext user = UserContextHolder.get();
         Member currentMember = new Member(user.id(), user.username());
 
-        InvitationCode invitation = invitationRepository.findByCode(code)
+        Invitation invitation = invitationRepository.findByCode(code)
                 .orElseThrow(() -> new NotFoundException("Invalid invitation code"));
 
         if (invitation.status() != ACTIVE) {
@@ -117,7 +117,7 @@ public class InvitationService {
                 chat.lastMessageAt()
         );
 
-        InvitationCode usedInvitation = new InvitationCode(
+        Invitation usedInvitation = new Invitation(
                 invitation.id(),
                 invitation.code(),
                 invitation.chatId(),
@@ -161,7 +161,7 @@ public class InvitationService {
         return code.toString();
     }
 
-    private InvitationResponse mapToResponse(InvitationCode invitation, String chatName) {
+    private InvitationResponse mapToResponse(Invitation invitation, String chatName) {
         return new InvitationResponse(
                 invitation.id(),
                 invitation.code(),

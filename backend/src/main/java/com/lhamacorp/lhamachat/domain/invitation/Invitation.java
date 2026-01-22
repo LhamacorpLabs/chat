@@ -1,19 +1,18 @@
-package com.lhamacorp.lhamachat.domain;
+package com.lhamacorp.lhamachat.domain.invitation;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
-import java.util.List;
 
-@Document("chats")
-public record Chat(
+@Document("invitations")
+public record Invitation(
         @Id String id,
-        String name,
-        List<Member> members,
+        String code,
+        String chatId,
         String createdBy,
         Instant createdAt,
-        Instant updatedAt,
-        Instant lastMessageAt
+        InvitationStatus status,
+        String usedBy
 ) {
 }

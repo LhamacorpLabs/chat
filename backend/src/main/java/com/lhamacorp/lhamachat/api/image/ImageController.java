@@ -1,6 +1,6 @@
 package com.lhamacorp.lhamachat.api.image;
 
-import com.lhamacorp.lhamachat.domain.Image;
+import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.service.image.ImageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

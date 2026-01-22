@@ -1,7 +1,7 @@
 package com.lhamacorp.lhamachat.repository;
 
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.Member;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.chat.Member;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 import org.springframework.data.mongodb.repository.Update;

@@ -1,14 +1,15 @@
-package com.lhamacorp.lhamachat.service;
+package com.lhamacorp.lhamachat.service.message;
 
 import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
-import com.lhamacorp.lhamachat.domain.Chat;
-import com.lhamacorp.lhamachat.domain.Member;
-import com.lhamacorp.lhamachat.domain.Message;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.chat.Member;
+import com.lhamacorp.lhamachat.domain.message.Message;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.MessageRepository;
+import com.lhamacorp.lhamachat.service.chat.ChatService;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -16,7 +17,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
