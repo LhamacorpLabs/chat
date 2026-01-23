@@ -27,21 +27,29 @@ public class ImageProcessor {
     public String validateAndProcess(MultipartFile file) {
         String mimeType = validate(file);
 
+        BufferedImage sourceImage = null;
+        BufferedImage processedImage = null;
+
         try {
-            BufferedImage sourceImage = ImageIO.read(file.getInputStream());
+            sourceImage = ImageIO.read(file.getInputStream());
             if (sourceImage == null) {
                 throw new IllegalArgumentException("Invalid image data");
             }
 
-            BufferedImage processedImage = scaleIfNeeded(sourceImage);
-
+            processedImage = scaleIfNeeded(sourceImage);
             String formatName = mimeType.split("/")[1];
-
             byte[] imageBytes = compress(processedImage, formatName);
-            return Base64.getEncoder().encodeToString(imageBytes);
 
+            return Base64.getEncoder().encodeToString(imageBytes);
         } catch (IOException e) {
             throw new RuntimeException("Image processing failed", e);
+        } finally {
+            if (processedImage != null && processedImage != sourceImage) {
+                processedImage.flush();
+            }
+            if (sourceImage != null) {
+                sourceImage.flush();
+            }
         }
     }
 

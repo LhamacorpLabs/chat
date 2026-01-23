@@ -11,6 +11,9 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.Map;
 
+import static org.springframework.http.HttpMethod.GET;
+import static org.springframework.http.HttpStatus.OK;
+
 @Component
 public class AuthClient {
 
@@ -30,9 +33,9 @@ public class AuthClient {
         HttpEntity<Map<String, String>> entity = new HttpEntity<>(null, headers);
 
         try {
-            ResponseEntity<UserContext> response = rest.exchange(baseUrl + "/users/current", HttpMethod.GET, entity, UserContext.class);
+            ResponseEntity<UserContext> response = rest.exchange(baseUrl + "/users/current", GET, entity, UserContext.class);
 
-            if (response.getStatusCode() == HttpStatus.OK) {
+            if (response.getStatusCode() == OK) {
                 return response.getBody();
             } else {
                 throw new UnauthorizedException("Unexpected response status: " + response.getStatusCode());
