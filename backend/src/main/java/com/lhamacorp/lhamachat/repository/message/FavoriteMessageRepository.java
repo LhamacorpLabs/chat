@@ -13,6 +13,6 @@ public interface FavoriteMessageRepository extends MongoRepository<FavoriteMessa
 
     void deleteByMessageIdAndUserId(String messageId, String userId);
 
-    List<FavoriteMessage> findAllByUserId(String userId);
+    List<FavoriteMessage> findAllByChatIdAndUserId(String chatId, String userId);
 
 }

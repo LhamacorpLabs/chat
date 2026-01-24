@@ -9,7 +9,11 @@ import com.lhamacorp.lhamachat.service.message.MessageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 import static org.springframework.http.HttpStatus.CREATED;
+import static org.springframework.http.ResponseEntity.ok;
+import static org.springframework.http.ResponseEntity.status;
 
 @RestController
 @RequestMapping("api/chats/{chatId}/messages")
@@ -26,7 +30,7 @@ public class MessageController {
 
     @GetMapping("{messageId}")
     public ResponseEntity<MessageResponse> get(@PathVariable String chatId, @PathVariable String messageId) {
-        return ResponseEntity.ok(messageService.get(chatId, messageId));
+        return ok(messageService.get(chatId, messageId));
     }
 
     @GetMapping
@@ -34,23 +38,32 @@ public class MessageController {
                                                     @RequestParam(defaultValue = "10") int limit,
                                                     @RequestParam(required = false) String before,
                                                     @RequestParam(required = false) String after) {
-        return ResponseEntity.ok(messageService.get(chatId, limit, before, after));
+        return ok(messageService.get(chatId, limit, before, after));
     }
 
     @PostMapping
     public ResponseEntity<MessageResponse> save(@PathVariable String chatId, @RequestBody CreateMessageRequest request) {
-        return ResponseEntity.status(CREATED).body(messageService.save(chatId, request.message()));
+        return status(CREATED).body(messageService.save(chatId, request.message()));
     }
 
-    @PutMapping("{messageId}/favorite")
+    @GetMapping("favorites")
+    public ResponseEntity<List<FavoriteMessageResponse>> getFavorites(@PathVariable String chatId) {
+        List<FavoriteMessageResponse> response = favoriteMessageService.findByChatId(chatId)
+                .stream()
+                .map(f -> new FavoriteMessageResponse(f.chatId(), f.messageId(), f.createdAt()))
+                .toList();
+        return ok(response);
+    }
+
+    @PutMapping("{messageId}/favorites")
     public ResponseEntity<FavoriteMessageResponse> favorite(@PathVariable String chatId, @PathVariable String messageId) {
         favoriteMessageService.toggleFavorite(chatId, messageId);
-        return ResponseEntity.ok().build();
+        return ok().build();
     }
 
     @DeleteMapping("{messageId}")
     public ResponseEntity<MessageResponse> delete(@PathVariable String chatId, @PathVariable String messageId) {
-        return ResponseEntity.ok(messageService.delete(chatId, messageId));
+        return ok(messageService.delete(chatId, messageId));
     }
 
 }

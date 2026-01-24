@@ -8,6 +8,8 @@ import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
 
@@ -22,6 +24,11 @@ public class FavoriteMessageService {
         this.repository = repository;
     }
 
+    public List<FavoriteMessage> findByChatId(String chatId) {
+        String userId = UserContextHolder.get().id();
+        return repository.findAllByChatIdAndUserId(chatId, userId);
+    }
+
     @Transactional
     public void toggleFavorite(String chatId, String messageId) {
         String userId = UserContextHolder.get().id();
@@ -31,7 +38,7 @@ public class FavoriteMessageService {
             repository.deleteByMessageIdAndUserId(message.id(), userId);
         } else {
             Ulid id = getUlid();
-            repository.save(new FavoriteMessage(id.toString(), message.id(), userId, now()));
+            repository.save(new FavoriteMessage(id.toString(), message.chatId(), message.id(), userId, now()));
         }
     }
 
