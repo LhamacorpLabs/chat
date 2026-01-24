@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.repository;
+package com.lhamacorp.lhamachat.repository.chat;
 
 import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;

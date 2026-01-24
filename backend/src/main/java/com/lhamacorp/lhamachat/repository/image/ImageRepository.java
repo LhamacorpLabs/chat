@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.repository;
+package com.lhamacorp.lhamachat.repository.image;
 
 import com.lhamacorp.lhamachat.domain.image.Image;
 import org.springframework.data.mongodb.repository.MongoRepository;

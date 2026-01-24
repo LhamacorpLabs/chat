@@ -4,7 +4,7 @@ import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
-import com.lhamacorp.lhamachat.repository.ImageRepository;
+import com.lhamacorp.lhamachat.repository.image.ImageRepository;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;

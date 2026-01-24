@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.repository;
+package com.lhamacorp.lhamachat.repository.message;
 
 import com.lhamacorp.lhamachat.domain.message.Message;
 import org.springframework.data.domain.Pageable;

@@ -1,4 +1,4 @@
-package com.lhamacorp.lhamachat.repository;
+package com.lhamacorp.lhamachat.repository.invitation;
 
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;

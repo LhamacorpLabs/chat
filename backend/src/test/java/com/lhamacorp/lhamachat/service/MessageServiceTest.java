@@ -7,7 +7,7 @@ import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.domain.message.Message;
-import com.lhamacorp.lhamachat.repository.MessageRepository;
+import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.message.MessageDecryptionService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
