@@ -179,9 +179,7 @@ public class EncryptionService {
             if (masterKeyBase64 == null || masterKeyBase64.trim().isEmpty()) {
                 KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);
                 keyGenerator.init(KEY_LENGTH);
-                SecretKey tempKey = keyGenerator.generateKey();
-
-                return tempKey;
+                return keyGenerator.generateKey();
             } else {
                 byte[] keyBytes = Base64.getDecoder().decode(masterKeyBase64);
                 return new SecretKeySpec(keyBytes, ALGORITHM);

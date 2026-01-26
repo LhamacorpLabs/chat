@@ -45,7 +45,7 @@ public class ChatController {
     }
 
     @GetMapping("{id}/members")
-    public ResponseEntity<List<Member>> removeMember(@PathVariable String id) {
+    public ResponseEntity<List<Member>> getMembers(@PathVariable String id) {
         return ResponseEntity.ok(service.getMembers(id));
     }
 

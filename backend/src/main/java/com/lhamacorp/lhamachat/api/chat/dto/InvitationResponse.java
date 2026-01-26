@@ -8,12 +8,12 @@ import java.time.Instant;
  * Response containing invitation code details
  */
 public record InvitationResponse(
-    String id,                // Invitation ID
-    String code,              // The 8-character invitation code
-    String chatId,            // Chat being invited to
-    String chatName,          // Chat name for user convenience
+    String id,
+    String code,
+    String chatId,
+    String chatName,
     Instant createdAt,
     InvitationStatus status,
-    String createdBy,         // Who created the invitation
-    String usedBy             // Who used the invitation (null if unused)
+    String createdBy,
+    String usedBy
 ) {}

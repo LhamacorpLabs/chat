@@ -2,6 +2,8 @@ package com.lhamacorp.lhamachat.context;
 
 import com.lhamacorp.lhamachat.client.AuthClient;
 import com.lhamacorp.lhamachat.exception.UnauthorizedException;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -20,49 +22,54 @@ public class ServiceContextFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, jakarta.servlet.FilterChain filterChain) throws jakarta.servlet.ServletException, IOException {
-        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
-            response.setStatus(HttpServletResponse.SC_OK);
-            response.setHeader("Access-Control-Allow-Origin", "*");
-            response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-            response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-            response.setHeader("Access-Control-Max-Age", "3600");
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+        if (isOptionsRequest(request)) {
+            handleOptionsRequest(response);
             return;
         }
 
-        String path = request.getRequestURI();
-        if (path.contains("/actuator") || path.startsWith("/ws")) {
+        if (shouldSkipAuthentication(request)) {
             filterChain.doFilter(request, response);
             return;
         }
 
         try {
             UserContext user = extractCurrentUser(request);
-
-            if (user != null) {
-                UserContextHolder.set(new UserContext(user.id(), user.username(), user.roles()));
-
-                try {
-                    filterChain.doFilter(request, response);
-                } finally {
-                    UserContextHolder.clear();
-                }
-            } else {
+            if (user == null) {
                 response.sendError(HttpStatus.UNAUTHORIZED.value(), "Unauthorized: User not found");
+                return;
+            }
+
+            UserContextHolder.set(user);
+            try {
+                filterChain.doFilter(request, response);
+            } finally {
+                UserContextHolder.clear();
             }
         } catch (UnauthorizedException e) {
             response.sendError(HttpStatus.UNAUTHORIZED.value(), "Unauthorized: Invalid token");
         }
     }
 
-    private UserContext extractCurrentUser(HttpServletRequest request) {
-        String token = request.getHeader("Authorization");
-
-        if (token == null) {
-            return null;
-        }
-
-        return authClient.current(token);
+    private boolean isOptionsRequest(HttpServletRequest request) {
+        return "OPTIONS".equalsIgnoreCase(request.getMethod());
     }
 
+    private void handleOptionsRequest(HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setHeader("Access-Control-Allow-Origin", "*");
+        response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        response.setHeader("Access-Control-Max-Age", "3600");
+    }
+
+    private boolean shouldSkipAuthentication(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return path.contains("/actuator") || path.startsWith("/ws");
+    }
+
+    private UserContext extractCurrentUser(HttpServletRequest request) {
+        String token = request.getHeader("Authorization");
+        return token != null ? authClient.current(token) : null;
+    }
 }
