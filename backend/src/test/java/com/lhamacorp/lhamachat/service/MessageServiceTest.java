@@ -67,7 +67,7 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
-            when(messageRepository.findByChatIdOrderByIdDesc(chatId, pageable)).thenReturn(messages);
+            when(messageRepository.findByChatIdOrderByCreatedAtDesc(chatId, pageable)).thenReturn(messages);
             when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
             when(messageDecryptionService.getDecryptedMessage(message2, chatId)).thenReturn("decrypted2");
 
@@ -81,6 +81,8 @@ class MessageServiceTest {
             assertEquals("decrypted2", result.messages().get(1).message());
             assertEquals("user123", result.messages().get(1).username());
             assertFalse(result.hasMore());
+            assertNotNull(result.nextCursor()); // Should be timestamp format
+            assertNotNull(result.prevCursor()); // Should be timestamp format
 
             verify(chatService).validateChatMembership(chatId, userId);
         }
@@ -91,7 +93,8 @@ class MessageServiceTest {
         // given
         String chatId = "chat-123";
         String userId = "user-123";
-        String after = "msg-0";
+        Instant afterTimestamp = Instant.parse("2024-01-01T10:00:00Z");
+        String after = afterTimestamp.toString(); // Use ISO timestamp format
         int limit = 10;
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
@@ -108,7 +111,7 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
-            when(messageRepository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, after, pageable)).thenReturn(messages);
+            when(messageRepository.findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(chatId, afterTimestamp, pageable)).thenReturn(messages);
             when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
 
             PagedMessageResponse result = messageService.get(chatId, limit, null, after);
@@ -116,8 +119,8 @@ class MessageServiceTest {
             // then
             assertNotNull(result);
             assertEquals(1, result.messages().size());
-            assertEquals("decrypted1", result.messages().get(0).message());
-            assertEquals("user123", result.messages().get(0).username());
+            assertEquals("decrypted1", result.messages().getFirst().message());
+            assertEquals("user123", result.messages().getFirst().username());
             assertFalse(result.hasMore());
 
             verify(chatService).validateChatMembership(chatId, userId);
@@ -179,12 +182,73 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
-            when(messageRepository.findByChatIdOrderByIdDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
+            when(messageRepository.findByChatIdOrderByCreatedAtDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
 
             messageService.get(chatId, limit, null, null);
 
             // then
-            verify(messageRepository).findByChatIdOrderByIdDesc(eq(chatId), eq(PageRequest.of(0, 101))); // 100 + 1
+            verify(messageRepository).findByChatIdOrderByCreatedAtDesc(eq(chatId), eq(PageRequest.of(0, 101))); // 100 + 1
+        }
+    }
+
+    @Test
+    void testGetMessagesWithBeforeCursor() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        Instant beforeTimestamp = Instant.parse("2024-01-01T12:00:00Z");
+        String before = beforeTimestamp.toString();
+        int limit = 10;
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
+        Message message1 = new Message("msg-1", chatId, userId, "encrypted1", Instant.now());
+        List<Message> messages = List.of(message1);
+
+        Pageable pageable = PageRequest.of(0, limit + 1);
+
+        // when
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
+            when(messageRepository.findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(chatId, beforeTimestamp, pageable)).thenReturn(messages);
+            when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
+
+            PagedMessageResponse result = messageService.get(chatId, limit, before, null);
+
+            // then
+            assertNotNull(result);
+            assertEquals(1, result.messages().size());
+            assertEquals("decrypted1", result.messages().getFirst().message());
+            assertEquals("user123", result.messages().getFirst().username());
+            assertFalse(result.hasMore());
+
+            verify(chatService).validateChatMembership(chatId, userId);
+        }
+    }
+
+    @Test
+    void testGetMessagesWithInvalidCursor() {
+        // given
+        String chatId = "chat-123";
+        String userId = "user-123";
+        String invalidCursor = "not-a-timestamp";
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+
+        Member member = new Member(userId, "user123");
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), Instant.now());
+
+        // when & then
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+            when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
+
+            assertThrows(IllegalArgumentException.class, () -> {
+                messageService.get(chatId, 10, null, invalidCursor);
+            });
         }
     }
 }
