@@ -81,8 +81,8 @@ class MessageServiceTest {
             assertEquals("decrypted2", result.messages().get(1).message());
             assertEquals("user123", result.messages().get(1).username());
             assertFalse(result.hasMore());
-            assertNotNull(result.nextCursor()); // Should be timestamp format
-            assertNotNull(result.prevCursor()); // Should be timestamp format
+            assertNotNull(result.nextCursor());
+            assertNotNull(result.prevCursor());
 
             verify(chatService).validateChatMembership(chatId, userId);
         }
@@ -94,7 +94,7 @@ class MessageServiceTest {
         String chatId = "chat-123";
         String userId = "user-123";
         Instant afterTimestamp = Instant.parse("2024-01-01T10:00:00Z");
-        String after = afterTimestamp.toString(); // Use ISO timestamp format
+        String after = afterTimestamp.toString();
         int limit = 10;
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
@@ -171,7 +171,7 @@ class MessageServiceTest {
         // given
         String chatId = "chat-123";
         String userId = "user-123";
-        int limit = 200; // Above maximum of 100
+        int limit = 200;
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         Member member = new Member(userId, "user123");
@@ -246,9 +246,9 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
 
-            assertThrows(IllegalArgumentException.class, () -> {
-                messageService.get(chatId, 10, null, invalidCursor);
-            });
+            assertThrows(IllegalArgumentException.class, () ->
+                messageService.get(chatId, 10, null, invalidCursor)
+            );
         }
     }
 }

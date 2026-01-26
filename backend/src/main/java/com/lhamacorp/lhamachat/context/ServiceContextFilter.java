@@ -31,7 +31,7 @@ public class ServiceContextFilter extends OncePerRequestFilter {
         }
 
         String path = request.getRequestURI();
-        if (path.contains("/actuator")) {
+        if (path.contains("/actuator") || path.startsWith("/ws")) {
             filterChain.doFilter(request, response);
             return;
         }

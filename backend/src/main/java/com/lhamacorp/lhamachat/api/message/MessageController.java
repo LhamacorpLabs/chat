@@ -7,6 +7,7 @@ import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.service.message.FavoriteMessageService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,10 +23,12 @@ public class MessageController {
 
     private final MessageService messageService;
     private final FavoriteMessageService favoriteMessageService;
+    private final SimpMessagingTemplate messagingTemplate;
 
-    public MessageController(MessageService messageService, FavoriteMessageService favoriteMessageService) {
+    public MessageController(MessageService messageService, FavoriteMessageService favoriteMessageService, SimpMessagingTemplate messagingTemplate) {
         this.messageService = messageService;
         this.favoriteMessageService = favoriteMessageService;
+        this.messagingTemplate = messagingTemplate;
     }
 
     @GetMapping("{messageId}")
@@ -43,7 +46,9 @@ public class MessageController {
 
     @PostMapping
     public ResponseEntity<MessageResponse> save(@PathVariable String chatId, @RequestBody CreateMessageRequest request) {
-        return status(CREATED).body(messageService.save(chatId, request.message()));
+        MessageResponse savedMessage = messageService.save(chatId, request.message());
+        messagingTemplate.convertAndSend("/topic/chat/" + chatId, savedMessage);
+        return status(CREATED).body(savedMessage);
     }
 
     @GetMapping("favorites")
