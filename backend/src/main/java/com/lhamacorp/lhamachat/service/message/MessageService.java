@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 
@@ -56,12 +57,14 @@ public class MessageService {
         List<Message> messages;
 
         if (after != null) {
-            messages = repository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, after, pageable);
+            Instant afterTimestamp = parseTimestampCursor(after);
+            messages = repository.findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(chatId, afterTimestamp, pageable);
             Collections.reverse(messages);
         } else if (before != null) {
-            messages = repository.findByChatIdAndIdLessThanOrderByIdDesc(chatId, before, pageable);
+            Instant beforeTimestamp = parseTimestampCursor(before);
+            messages = repository.findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(chatId, beforeTimestamp, pageable);
         } else {
-            messages = repository.findByChatIdOrderByIdDesc(chatId, pageable);
+            messages = repository.findByChatIdOrderByCreatedAtDesc(chatId, pageable);
         }
 
         boolean hasMore = messages.size() > limit;
@@ -86,8 +89,8 @@ public class MessageService {
         String prevCursor = null;
 
         if (!messageResponses.isEmpty()) {
-            nextCursor = messageResponses.get(messageResponses.size() - 1).id();
-            prevCursor = messageResponses.get(0).id();
+            nextCursor = formatTimestampCursor(messageResponses.getLast().createdAt());
+            prevCursor = formatTimestampCursor(messageResponses.getFirst().createdAt());
         }
 
         return new PagedMessageResponse(messageResponses, nextCursor, prevCursor, hasMore);
@@ -154,6 +157,18 @@ public class MessageService {
                 .findFirst()
                 .map(Member::name)
                 .orElse("[ex-member]");
+    }
+
+    private Instant parseTimestampCursor(String cursor) {
+        try {
+            return Instant.parse(cursor);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid cursor format: " + cursor, e);
+        }
+    }
+
+    private String formatTimestampCursor(Instant timestamp) {
+        return timestamp.toString();
     }
 
 }
