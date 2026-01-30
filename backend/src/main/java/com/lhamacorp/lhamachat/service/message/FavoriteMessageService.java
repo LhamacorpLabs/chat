@@ -30,7 +30,7 @@ public class FavoriteMessageService {
     }
 
     @Transactional
-    public void toggleFavorite(String chatId, String messageId) {
+    public void favorite(String chatId, String messageId) {
         String userId = UserContextHolder.get().id();
         MessageResponse message = messageService.get(chatId, messageId);
 

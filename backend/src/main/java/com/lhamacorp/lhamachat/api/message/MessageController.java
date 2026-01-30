@@ -1,11 +1,9 @@
 package com.lhamacorp.lhamachat.api.message;
 
-import com.lhamacorp.lhamachat.api.message.dto.CreateMessageRequest;
-import com.lhamacorp.lhamachat.api.message.dto.FavoriteMessageResponse;
-import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
-import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
+import com.lhamacorp.lhamachat.api.message.dto.*;
 import com.lhamacorp.lhamachat.service.message.FavoriteMessageService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
+import com.lhamacorp.lhamachat.service.message.ReactMessageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -23,11 +21,16 @@ public class MessageController {
 
     private final MessageService messageService;
     private final FavoriteMessageService favoriteMessageService;
+    private final ReactMessageService reactMessageService;
     private final SimpMessagingTemplate messagingTemplate;
 
-    public MessageController(MessageService messageService, FavoriteMessageService favoriteMessageService, SimpMessagingTemplate messagingTemplate) {
+    public MessageController(MessageService messageService,
+                             FavoriteMessageService favoriteMessageService,
+                             ReactMessageService reactMessageService,
+                             SimpMessagingTemplate messagingTemplate) {
         this.messageService = messageService;
         this.favoriteMessageService = favoriteMessageService;
+        this.reactMessageService = reactMessageService;
         this.messagingTemplate = messagingTemplate;
     }
 
@@ -62,7 +65,22 @@ public class MessageController {
 
     @PutMapping("{messageId}/favorites")
     public ResponseEntity<FavoriteMessageResponse> favorite(@PathVariable String chatId, @PathVariable String messageId) {
-        favoriteMessageService.toggleFavorite(chatId, messageId);
+        favoriteMessageService.favorite(chatId, messageId);
+        return ok().build();
+    }
+
+    @GetMapping("{messageId}/reacts")
+    public ResponseEntity<List<ReactMessageResponse>> getReacts(@PathVariable String chatId, @PathVariable String messageId) {
+        List<ReactMessageResponse> response = reactMessageService.findReacts(chatId, messageId)
+                .stream()
+                .map(r -> new ReactMessageResponse(r.chatId(), r.messageId(), r.userId(),  r.type().toString(), r.createdAt()))
+                .toList();
+        return ok(response);
+    }
+
+    @PutMapping("{messageId}/reacts")
+    public ResponseEntity<?> react(@PathVariable String chatId, @PathVariable String messageId, @RequestParam(required = false) String type) {
+        reactMessageService.react(chatId, messageId, type);
         return ok().build();
     }
 
