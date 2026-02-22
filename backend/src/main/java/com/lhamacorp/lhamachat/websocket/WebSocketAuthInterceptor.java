@@ -28,7 +28,7 @@ public class WebSocketAuthInterceptor implements HandshakeInterceptor {
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
-                                   WebSocketHandler wsHandler, Map<String, Object> attributes) throws Exception {
+                                   WebSocketHandler wsHandler, Map<String, Object> attributes) {
         String query = request.getURI().getQuery();
         String token = null;
 
@@ -49,7 +49,6 @@ public class WebSocketAuthInterceptor implements HandshakeInterceptor {
         }
 
         try {
-            // Validate token and get user info from auth service
             UserContext user = authClient.current("Bearer " + token);
 
             if (user == null) {
@@ -57,14 +56,12 @@ public class WebSocketAuthInterceptor implements HandshakeInterceptor {
                 return false;
             }
 
-            // Store user info in session attributes for later use
             attributes.put("userId", user.id());
             attributes.put("username", user.username());
             attributes.put("roles", user.roles());
 
             logger.debug("WebSocket connection accepted for user: {} ({})", user.username(), user.id());
             return true;
-
         } catch (UnauthorizedException e) {
             logger.warn("WebSocket connection rejected: {}", e.getMessage());
             return false;
@@ -76,7 +73,6 @@ public class WebSocketAuthInterceptor implements HandshakeInterceptor {
 
     @Override
     public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
-                              WebSocketHandler wsHandler, Exception exception) {
-        // Nothing to do after handshake
+                               WebSocketHandler wsHandler, Exception exception) {
     }
 }

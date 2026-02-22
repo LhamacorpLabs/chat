@@ -8,6 +8,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import static com.lhamacorp.lhamachat.context.UserContextHolder.isValid;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+import static org.springframework.http.ResponseEntity.ok;
+import static org.springframework.http.ResponseEntity.status;
 
 @RestController
 @RequestMapping("api/images")
@@ -23,15 +25,15 @@ public class ImageController {
     @GetMapping("{id}")
     public ResponseEntity<Image> get(@PathVariable String id) {
         return isValid()
-                ? ResponseEntity.ok(service.get(id))
-                : ResponseEntity.status(UNAUTHORIZED).build();
+                ? ok(service.get(id))
+                : status(UNAUTHORIZED).build();
     }
 
     @PostMapping
     public ResponseEntity<Image> upload(@RequestPart(value = "file") MultipartFile content) {
         return isValid()
-                ? ResponseEntity.ok(service.upload(content))
-                : ResponseEntity.status(UNAUTHORIZED).build();
+                ? ok(service.upload(content))
+                : status(UNAUTHORIZED).build();
     }
 
 }

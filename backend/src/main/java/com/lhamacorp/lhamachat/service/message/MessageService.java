@@ -103,13 +103,7 @@ public class MessageService {
         String encryptedMessage = encryptService.encryptMessage(message, chatId);
 
         Ulid id = getUlid();
-        Message toSave = new Message(
-                id.toString(),
-                chatId,
-                userId,
-                encryptedMessage,
-                now()
-        );
+        Message toSave = new Message(id.toString(), chatId, userId, encryptedMessage, now());
 
         Message saved = repository.save(toSave);
         chatService.updateLastMessage(saved.chatId(), now());
