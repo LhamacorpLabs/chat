@@ -3,9 +3,9 @@ package com.lhamacorp.lhamachat.api.message;
 import com.lhamacorp.lhamachat.api.message.dto.*;
 import com.lhamacorp.lhamachat.service.message.FavoriteMessageService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
+import com.lhamacorp.lhamachat.service.message.MqttPublisherService;
 import com.lhamacorp.lhamachat.service.message.ReactMessageService;
 import org.springframework.http.ResponseEntity;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,16 +22,16 @@ public class MessageController {
     private final MessageService messageService;
     private final FavoriteMessageService favoriteMessageService;
     private final ReactMessageService reactMessageService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final MqttPublisherService mqttPublisher;
 
     public MessageController(MessageService messageService,
                              FavoriteMessageService favoriteMessageService,
                              ReactMessageService reactMessageService,
-                             SimpMessagingTemplate messagingTemplate) {
+                             MqttPublisherService mqttPublisher) {
         this.messageService = messageService;
         this.favoriteMessageService = favoriteMessageService;
         this.reactMessageService = reactMessageService;
-        this.messagingTemplate = messagingTemplate;
+        this.mqttPublisher = mqttPublisher;
     }
 
     @GetMapping("{messageId}")
@@ -50,7 +50,7 @@ public class MessageController {
     @PostMapping
     public ResponseEntity<MessageResponse> save(@PathVariable String chatId, @RequestBody CreateMessageRequest request) {
         MessageResponse savedMessage = messageService.save(chatId, request.message());
-        messagingTemplate.convertAndSend("/topic/chat/" + chatId, savedMessage);
+        mqttPublisher.publish("chat/" + chatId + "/messages", savedMessage);
         return status(CREATED).body(savedMessage);
     }
 

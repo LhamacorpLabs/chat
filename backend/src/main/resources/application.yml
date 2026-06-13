@@ -17,6 +17,11 @@ chat:
   encryption:
     master-key: ${chat_master_key:}
 
+mqtt:
+  broker: ${mqtt_broker:tcp://localhost:1883}
+  username: ${mqtt_username:}
+  password: ${mqtt_password:}
+
 management:
   info:
     git:
