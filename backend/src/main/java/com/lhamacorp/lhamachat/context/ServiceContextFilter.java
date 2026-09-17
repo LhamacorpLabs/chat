@@ -65,7 +65,7 @@ public class ServiceContextFilter extends OncePerRequestFilter {
 
     private boolean shouldSkipAuthentication(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path.contains("/actuator") || path.startsWith("/ws") || path.startsWith("/api/mqtt");
+        return path.contains("/actuator") || path.startsWith("/api/mqtt");
     }
 
     private UserContext extractCurrentUser(HttpServletRequest request) {
