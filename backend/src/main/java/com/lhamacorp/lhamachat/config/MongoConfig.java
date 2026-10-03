@@ -10,10 +10,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.mongodb.core.MongoTemplate;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
+
 @Configuration
 public class MongoConfig {
-
-    private static final int MAX_CONNECTION_POOL_SIZE = 10;
 
     private record MongoSecret(String connection) {
     }
@@ -26,7 +26,11 @@ public class MongoConfig {
         String uri = secrets.fetch(mongoSecretName, MongoSecret.class).connection();
         MongoClientSettings settings = MongoClientSettings.builder()
                 .applyConnectionString(new ConnectionString(uri))
-                .applyToConnectionPoolSettings(builder -> builder.maxSize(MAX_CONNECTION_POOL_SIZE))
+                .applyToConnectionPoolSettings(builder -> builder
+                        .maxSize(15)
+                        .minSize(0)
+                        .maxConnectionIdleTime(60, SECONDS)
+                        .maxWaitTime(5, SECONDS))
                 .build();
         return MongoClients.create(settings);
     }
