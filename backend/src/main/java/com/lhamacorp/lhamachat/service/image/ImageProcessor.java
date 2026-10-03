@@ -1,6 +1,7 @@
 package com.lhamacorp.lhamachat.service.image;
 
 import org.apache.tika.Tika;
+import org.apache.tika.io.TikaInputStream;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -13,6 +14,7 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.Set;
@@ -102,8 +104,9 @@ public class ImageProcessor {
     }
 
     private String validate(MultipartFile file) {
-        try {
-            String detectedType = tika.detect(file.getInputStream());
+        try (InputStream is = file.getInputStream();
+             TikaInputStream tis = TikaInputStream.get(is)) {
+            String detectedType = tika.detect(tis);
             if (!ALLOWED_TYPES.contains(detectedType)) {
                 throw new IllegalArgumentException("Unsupported file type: " + detectedType);
             }

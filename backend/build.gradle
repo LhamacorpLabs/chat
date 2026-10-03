@@ -28,7 +28,7 @@ dependencies {
     implementation 'net.javacrumbs.shedlock:shedlock-spring:7.10.1'
     implementation 'net.javacrumbs.shedlock:shedlock-provider-mongo:7.10.1'
 
-    implementation 'org.apache.tika:tika-core:3.3.2'
+    implementation 'org.apache.tika:tika-core:4.1.0'
     implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
