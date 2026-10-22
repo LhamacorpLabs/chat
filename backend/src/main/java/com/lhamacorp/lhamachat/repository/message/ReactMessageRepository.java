@@ -14,6 +14,10 @@ public interface ReactMessageRepository extends MongoRepository<ReactMessage, St
 
     List<ReactMessage> findAllByChatIdAndMessageId(String chatId, String messageId);
 
+    List<ReactMessage> findAllByChatId(String chatId);
+
+    List<ReactMessage> findAllByChatIdAndMessageIdGreaterThanEqual(String chatId, String messageId);
+
     Optional<ReactMessage> findByChatIdAndMessageIdAndUserId(String chatId, String messageId, String userId);
 
 }

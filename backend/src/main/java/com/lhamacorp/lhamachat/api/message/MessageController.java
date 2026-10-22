@@ -69,6 +69,15 @@ public class MessageController {
         return ok().build();
     }
 
+    @GetMapping("reacts")
+    public ResponseEntity<List<ReactMessageResponse>> getChatReacts(@PathVariable String chatId, @RequestParam(required = false) String from) {
+        List<ReactMessageResponse> response = reactMessageService.findChatReacts(chatId, from)
+                .stream()
+                .map(r -> new ReactMessageResponse(r.chatId(), r.messageId(), r.userId(), r.type().toString(), r.createdAt()))
+                .toList();
+        return ok(response);
+    }
+
     @GetMapping("{messageId}/reacts")
     public ResponseEntity<List<ReactMessageResponse>> getReacts(@PathVariable String chatId, @PathVariable String messageId) {
         List<ReactMessageResponse> response = reactMessageService.findReacts(chatId, messageId)
