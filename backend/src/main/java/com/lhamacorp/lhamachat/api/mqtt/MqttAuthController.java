@@ -82,7 +82,8 @@ public class MqttAuthController {
     private String extractChatIdFromTopic(String topic) {
         if (topic == null) return null;
         String[] parts = topic.split("/");
-        if (parts.length >= 3 && "chat".equals(parts[0]) && "messages".equals(parts[2])) {
+        if (parts.length >= 3 && "chat".equals(parts[0])
+                && ("messages".equals(parts[2]) || "typing".equals(parts[2]))) {
             return parts[1];
         }
         return null;
