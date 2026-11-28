@@ -16,7 +16,6 @@ import static org.springframework.http.ResponseEntity.status;
 
 @RestController
 @RequestMapping("api/chats/{chatId}/messages")
-@CrossOrigin
 public class MessageController {
 
     private final MessageService messageService;
@@ -56,11 +55,7 @@ public class MessageController {
 
     @GetMapping("favorites")
     public ResponseEntity<List<FavoriteMessageResponse>> getFavorites(@PathVariable String chatId) {
-        List<FavoriteMessageResponse> response = favoriteMessageService.findByChatId(chatId)
-                .stream()
-                .map(f -> new FavoriteMessageResponse(f.chatId(), f.messageId(), f.createdAt()))
-                .toList();
-        return ok(response);
+        return ok(favoriteMessageService.findByChatId(chatId).stream().map(FavoriteMessageResponse::from).toList());
     }
 
     @PutMapping("{messageId}/favorites")
@@ -71,20 +66,12 @@ public class MessageController {
 
     @GetMapping("reacts")
     public ResponseEntity<List<ReactMessageResponse>> getChatReacts(@PathVariable String chatId, @RequestParam(required = false) String from) {
-        List<ReactMessageResponse> response = reactMessageService.findChatReacts(chatId, from)
-                .stream()
-                .map(r -> new ReactMessageResponse(r.chatId(), r.messageId(), r.userId(), r.type().toString(), r.createdAt()))
-                .toList();
-        return ok(response);
+        return ok(reactMessageService.findChatReacts(chatId, from).stream().map(ReactMessageResponse::from).toList());
     }
 
     @GetMapping("{messageId}/reacts")
     public ResponseEntity<List<ReactMessageResponse>> getReacts(@PathVariable String chatId, @PathVariable String messageId) {
-        List<ReactMessageResponse> response = reactMessageService.findReacts(chatId, messageId)
-                .stream()
-                .map(r -> new ReactMessageResponse(r.chatId(), r.messageId(), r.userId(),  r.type().toString(), r.createdAt()))
-                .toList();
-        return ok(response);
+        return ok(reactMessageService.findReacts(chatId, messageId).stream().map(ReactMessageResponse::from).toList());
     }
 
     @PutMapping("{messageId}/reacts")

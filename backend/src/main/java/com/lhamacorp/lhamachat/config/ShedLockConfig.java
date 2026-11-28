@@ -15,6 +15,6 @@ public class ShedLockConfig {
 
     @Bean
     public LockProvider lockProvider(MongoClient mongoClient) {
-        return new MongoLockProvider(mongoClient.getDatabase("chat-server").getCollection("shedlock"));
+        return new MongoLockProvider(mongoClient.getDatabase(MongoConfig.DATABASE).getCollection("shedlock"));
     }
 }
