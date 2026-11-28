@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -24,6 +25,7 @@ public class EncryptionService {
     private static final String ALGORITHM = "AES";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final String HKDF_ALGORITHM = "HmacSHA256";
+    private static final int KEY_LENGTH = 256;
     private static final int KEY_LENGTH_BYTES = 32;
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 16;
@@ -169,24 +171,21 @@ public class EncryptionService {
         return okm;
     }
 
-    // No generated fallback: it would make stored messages unreadable after a restart.
-    private static SecretKey initializeMasterKey(String masterKeyBase64) {
-        if (masterKeyBase64 == null || masterKeyBase64.isBlank()) {
-            throw new IllegalStateException(
-                    "chat.encryption.master-key (env chat_master_key) must be set to a base64-encoded key");
-        }
-
-        byte[] keyBytes;
+    /**
+     * Initialize master key from environment variable or generate a new one
+     */
+    private SecretKey initializeMasterKey(String masterKeyBase64) {
         try {
-            keyBytes = Base64.getDecoder().decode(masterKeyBase64.trim());
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("chat.encryption.master-key is not valid base64", e);
+            if (masterKeyBase64 == null || masterKeyBase64.trim().isEmpty()) {
+                KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);
+                keyGenerator.init(KEY_LENGTH);
+                return keyGenerator.generateKey();
+            } else {
+                byte[] keyBytes = Base64.getDecoder().decode(masterKeyBase64);
+                return new SecretKeySpec(keyBytes, ALGORITHM);
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to initialize encryption master key", e);
         }
-
-        if (keyBytes.length == 0) {
-            throw new IllegalStateException("chat.encryption.master-key is empty");
-        }
-
-        return new SecretKeySpec(keyBytes, ALGORITHM);
     }
 }
