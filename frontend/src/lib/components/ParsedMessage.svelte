@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { parseReplyMessage } from '../utils/replyMessages';
+	import { parseMessageContent } from '../utils/messageContent';
 	import { linkify } from '../utils/linkify';
 	import LinkifiedText from './LinkifiedText.svelte';
 	import MessageImage from './MessageImage.svelte';
@@ -19,7 +19,7 @@
 	let { content, messages = [], onReplyClick, onLinkClick }: Props = $props();
 
 	// Parse message content (derived, no side effects)
-	let parsedReply = $derived(parseReplyMessage(content));
+	let parsedReply = $derived(parseMessageContent(content));
 	let repliedMessage = $derived(
 		parsedReply.replyToId ? messages.find((m) => m.id === parsedReply.replyToId) : null
 	);

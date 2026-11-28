@@ -1,81 +1,41 @@
-export interface ParsedReplyMessage {
+export interface ParsedMessageContent {
 	replyToId: string | null;
 	text: string;
 	imageIds: string[];
 }
 
-/**
- * Parses a message content to extract reply reference, text, and image references
- * Format: "reply:messageId\ntext content\nimage:imageId1\nimage:imageId2"
- */
-export function parseReplyMessage(content: string): ParsedReplyMessage {
-	if (!content) {
-		return { replyToId: null, text: '', imageIds: [] };
-	}
+// Message content format: "reply:<id>\n<text>\nimage:<id>\nimage:<id>"
+const REPLY_PREFIX = 'reply:';
+const IMAGE_PREFIX = 'image:';
 
-	const lines = content.split('\n');
+export function hasReplyOrImages(content: string): boolean {
+	return content.includes(REPLY_PREFIX) || content.includes(IMAGE_PREFIX);
+}
+
+export function parseMessageContent(content: string): ParsedMessageContent {
 	let replyToId: string | null = null;
 	const textLines: string[] = [];
 	const imageIds: string[] = [];
 
-	for (const line of lines) {
-		const trimmedLine = line.trim();
-
-		// Extract reply reference (only first occurrence)
-		if (trimmedLine.startsWith('reply:') && !replyToId) {
-			const extractedId = trimmedLine.substring(6).trim();
-			if (extractedId) {
-				replyToId = extractedId;
-			}
-		} else if (trimmedLine.startsWith('image:')) {
-			// Extract image ID
-			const imageId = trimmedLine.substring(6).trim();
-			if (imageId) {
-				imageIds.push(imageId);
-			}
-		} else if (trimmedLine) {
-			// Regular text line
-			textLines.push(trimmedLine);
+	for (const line of (content ?? '').split('\n')) {
+		const trimmed = line.trim();
+		if (trimmed.startsWith(REPLY_PREFIX) && !replyToId) {
+			replyToId = trimmed.slice(REPLY_PREFIX.length).trim() || null;
+		} else if (trimmed.startsWith(IMAGE_PREFIX)) {
+			const imageId = trimmed.slice(IMAGE_PREFIX.length).trim();
+			if (imageId) imageIds.push(imageId);
+		} else if (trimmed) {
+			textLines.push(trimmed);
 		}
 	}
 
-	return {
-		replyToId,
-		text: textLines.join('\n').trim(),
-		imageIds
-	};
+	return { replyToId, text: textLines.join('\n'), imageIds };
 }
 
-/**
- * Checks if a message contains a reply reference
- */
-export function hasReply(content: string): boolean {
-	return content.includes('reply:');
-}
-
-/**
- * Formats a message with reply reference and optional images
- * Returns: "reply:messageId\ntext content\nimage:imageId1"
- */
-export function formatReplyMessage(
-	replyToId: string,
-	text: string,
-	imageIds: string[] = []
-): string {
+export function formatMessageContent(text: string, imageIds: string[] = [], replyToId?: string): string {
 	const parts: string[] = [];
-
-	// Add reply reference
-	parts.push(`reply:${replyToId}`);
-
-	// Add text if present
-	if (text.trim()) {
-		parts.push(text);
-	}
-
-	// Add image references
-	for (const imageId of imageIds) {
-		parts.push(`image:${imageId}`);
-	}
-
+	if (replyToId) parts.push(REPLY_PREFIX + replyToId);
+	if (text.trim()) parts.push(text);
+	for (const imageId of imageIds) parts.push(IMAGE_PREFIX + imageId);
 	return parts.join('\n');
 }

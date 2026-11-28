@@ -2,107 +2,42 @@ import { writable, get } from 'svelte/store';
 import { loadPersisted, savePersisted } from '../utils/localJsonStore.js';
 
 interface ChatMuteState {
-	// Map of chatId -> boolean (true = muted)
 	mutedChats: Record<string, boolean>;
 }
 
 const STORAGE_KEY = 'chat-mute-settings';
 
-// Load initial state from localStorage
 function loadFromStorage(): ChatMuteState {
 	const stored = loadPersisted<Partial<ChatMuteState>>(STORAGE_KEY, {});
 	return { mutedChats: stored.mutedChats || {} };
 }
 
-// Save state to localStorage
-function saveToStorage(state: ChatMuteState): void {
-	savePersisted(STORAGE_KEY, state);
+const store = writable<ChatMuteState>(loadFromStorage());
+
+function setState(next: (state: ChatMuteState) => ChatMuteState) {
+	store.update(state => {
+		const newState = next(state);
+		savePersisted(STORAGE_KEY, newState);
+		return newState;
+	});
 }
 
-// Create the store
-const store = writable<ChatMuteState>(loadFromStorage());
-const { subscribe, update } = store;
+function setMuted(chatId: string, muted: (current: boolean) => boolean) {
+	setState(state => ({
+		...state,
+		mutedChats: { ...state.mutedChats, [chatId]: muted(!!state.mutedChats[chatId]) }
+	}));
+}
 
 export const chatMuteStore = {
-	subscribe,
-
-	/**
-	 * Toggle mute status for a chat
-	 */
-	toggleMute: (chatId: string) => {
-		update(state => {
-			const newState = {
-				...state,
-				mutedChats: {
-					...state.mutedChats,
-					[chatId]: !state.mutedChats[chatId]
-				}
-			};
-			saveToStorage(newState);
-			return newState;
-		});
-	},
-
-	/**
-	 * Mute a specific chat
-	 */
-	muteChat: (chatId: string) => {
-		update(state => {
-			const newState = {
-				...state,
-				mutedChats: {
-					...state.mutedChats,
-					[chatId]: true
-				}
-			};
-			saveToStorage(newState);
-			return newState;
-		});
-	},
-
-	/**
-	 * Unmute a specific chat
-	 */
-	unmuteChat: (chatId: string) => {
-		update(state => {
-			const newState = {
-				...state,
-				mutedChats: {
-					...state.mutedChats,
-					[chatId]: false
-				}
-			};
-			saveToStorage(newState);
-			return newState;
-		});
-	},
-
-	/**
-	 * Check if a chat is muted
-	 */
-	isMuted: (chatId: string): boolean => {
-		const state = get(store);
-		return state.mutedChats[chatId] || false;
-	},
-
-	/**
-	 * Get all muted chat IDs
-	 */
-	getMutedChats: (): string[] => {
-		const state = get(store);
-		return Object.entries(state.mutedChats)
-			.filter(([_, isMuted]) => isMuted)
-			.map(([chatId, _]) => chatId);
-	},
-
-	/**
-	 * Clear all mute settings
-	 */
-	clear: () => {
-		update(() => {
-			const newState = { mutedChats: {} };
-			saveToStorage(newState);
-			return newState;
-		});
-	}
+	subscribe: store.subscribe,
+	toggleMute: (chatId: string) => setMuted(chatId, current => !current),
+	muteChat: (chatId: string) => setMuted(chatId, () => true),
+	unmuteChat: (chatId: string) => setMuted(chatId, () => false),
+	isMuted: (chatId: string): boolean => get(store).mutedChats[chatId] || false,
+	getMutedChats: (): string[] =>
+		Object.entries(get(store).mutedChats)
+			.filter(([, isMuted]) => isMuted)
+			.map(([chatId]) => chatId),
+	clear: () => setState(() => ({ mutedChats: {} }))
 };

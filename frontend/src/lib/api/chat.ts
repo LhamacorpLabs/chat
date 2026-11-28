@@ -9,17 +9,8 @@ const IMAGE_API_URL = `${PUBLIC_CHAT_API_URL || 'http://localhost:8080'}/api/ima
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
-/**
- * A single 401 from the chat backend isn't reliable proof the session is
- * dead - it can happen from backend cold-start lag, clock skew, or a
- * transient auth hiccup on this specific request, especially right after
- * an Electron app cold start. Before wiping the session and bouncing the user
- * to the external login page, confirm with the auth server via
- * refreshToken() - which already distinguishes a genuinely rejected token
- * (401/403 -> logs out) from a transient failure (keeps the session), and
- * already de-duplicates concurrent calls. Only redirect if the session
- * actually ends up cleared.
- */
+// A single 401 isn't proof the session is dead (cold starts, clock skew). refreshToken()
+// only clears the session when the auth server rejects it, so redirect only if it did.
 async function handleUnauthorized(response: Response): Promise<void> {
 	if (response.status !== 401) return;
 
@@ -41,14 +32,8 @@ interface ApiFetchOptions {
 	parseJson?: boolean;
 }
 
-/**
- * Shared fetch wrapper for the chat/image API: attaches the bearer token,
- * enforces a timeout (a hung request used to never resolve or reject),
- * routes non-ok responses through handleUnauthorized, and throws a
- * consistently-formatted error. `errorMessage` intentionally stays a plain
- * caller-supplied prefix so existing `"<action>: <status>"` error strings
- * (asserted on in tests and matched on in the UI) don't change.
- */
+// Adds the bearer token and a timeout, and throws "<errorMessage>: <status>" on failure
+// (the UI and tests match on that format).
 async function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
 	const { method = 'GET', headers, body, errorMessage, timeoutMs = DEFAULT_TIMEOUT_MS, parseJson = true } = options;
 
@@ -108,14 +93,7 @@ export async function createChat(token: string, chatData: CreateChatRequest): Pr
 	});
 }
 
-/**
- * Fetch paginated messages with cursor-based pagination
- * @param token Bearer token for authentication
- * @param chatId Chat ID to fetch messages for
- * @param limit Number of messages to fetch (default: 50, max: 100)
- * @param before Cursor to get messages before (older messages)
- * @param after Cursor to get messages after (newer messages)
- */
+// Cursors are message ids: `before` pages back to older messages, `after` forward. The server caps limit at 100.
 export async function fetchMessagesPaginated(
 	token: string,
 	chatId: string,
@@ -248,14 +226,6 @@ export async function leaveChat(token: string, chatId: string, userId: string): 
 	});
 }
 
-// Image-related API functions
-
-/**
- * Upload an image file to the server
- * @param token Bearer token for authentication
- * @param file Image file to upload
- * @returns Image attachment data with ID for referencing
- */
 export async function uploadImage(token: string, file: File): Promise<ImageAttachment> {
 	const formData = new FormData();
 	formData.append('file', file);
@@ -272,12 +242,6 @@ export async function uploadImage(token: string, file: File): Promise<ImageAttac
 const IMAGE_CACHE_SIZE = 50;
 const imageCache = new Map<string, Promise<ImageAttachment>>();
 
-/**
- * Get an image by ID
- * @param token Bearer token for authentication
- * @param imageId ID of the image to retrieve
- * @returns Image attachment data with base64 content
- */
 export function getImage(token: string, imageId: string): Promise<ImageAttachment> {
 	const cached = imageCache.get(imageId);
 	if (cached) {
