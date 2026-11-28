@@ -6,7 +6,7 @@ vi.mock('$app/env/public', () => ({
 	PUBLIC_AUTH_UI_URL: 'http://localhost:3000'
 }));
 
-import { createChat, sendMessage, fetchMessagesPaginated, fetchMultipleMessageReactions } from '$lib/api/chat';
+import { createChat, sendMessage, fetchMessagesPaginated, fetchMultipleMessageReactions, getImage, clearImageCache } from '$lib/api/chat';
 
 beforeEach(() => {
 	vi.restoreAllMocks();
@@ -198,18 +198,14 @@ describe('Chat API - Reactions', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	it('falls back to one request per message when the server has no bulk endpoint', async () => {
-		vi.spyOn(global, 'fetch').mockImplementation(async (input) => {
-			const url = String(input);
-			if (url.includes('/messages/reacts?')) return { ok: false, status: 404 } as Response;
-			return { ok: true, json: () => Promise.resolve(url.includes('/01A/') ? [reaction('01A', 'u1')] : []) } as Response;
-		});
+	it('makes a single request and returns no reactions when the endpoint is missing', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 404 } as Response);
 
 		const result = await fetchMultipleMessageReactions('token', 'c1', ['01A', '01B']);
 
-		expect(fetch).toHaveBeenCalledTimes(3);
-		expect(result['01A']).toHaveLength(1);
-		expect(result['01B']).toEqual([]);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({ '01A': [], '01B': [] });
 	});
 
 	it('returns no reactions instead of failing when the request fails', async () => {
@@ -218,5 +214,65 @@ describe('Chat API - Reactions', () => {
 
 		expect(await fetchMultipleMessageReactions('token', 'c1', ['01A'])).toEqual({ '01A': [] });
 		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('Chat API - Image cache', () => {
+	const image = (id: string) => ({ id, content: 'base64', metadata: {} });
+
+	beforeEach(() => {
+		clearImageCache();
+	});
+
+	it('downloads an image once and reuses it', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+
+		const first = await getImage('token', 'img-1');
+		const second = await getImage('token', 'img-1');
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(second).toBe(first);
+	});
+
+	it('shares one request between callers that ask at the same time', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+
+		await Promise.all([getImage('token', 'img-1'), getImage('token', 'img-1')]);
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not keep failed requests, so the next call retries', async () => {
+		vi.spyOn(global, 'fetch')
+			.mockResolvedValueOnce({ ok: false, status: 500 } as Response)
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+
+		await expect(getImage('token', 'img-1')).rejects.toThrow();
+		await expect(getImage('token', 'img-1')).resolves.toEqual(image('img-1'));
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it('downloads again after the cache is cleared (sign-out)', async () => {
+		vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, json: () => Promise.resolve(image('img-1')) }) as Response);
+
+		await getImage('token', 'img-1');
+		clearImageCache();
+		await getImage('token', 'img-1');
+
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it('drops the least recently used image beyond 50', async () => {
+		vi.spyOn(global, 'fetch').mockImplementation(async (input) => ({ ok: true, json: () => Promise.resolve(image(String(input))) }) as Response);
+
+		for (let i = 0; i <= 50; i++) {
+			await getImage('token', `img-${i}`);
+		}
+		expect(fetch).toHaveBeenCalledTimes(51);
+
+		await getImage('token', 'img-50');
+		expect(fetch).toHaveBeenCalledTimes(51);
+		await getImage('token', 'img-0');
+		expect(fetch).toHaveBeenCalledTimes(52);
 	});
 });

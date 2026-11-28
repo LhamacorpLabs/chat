@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { authStore, authLoaded, logout, getValidToken } from '$lib/stores/auth';
 	import { chatStore, fetchChats, createChat, clearChats } from '$lib/stores/chat';
-	import { redeemInvitation } from '$lib/api/chat';
+	import { redeemInvitation, clearImageCache } from '$lib/api/chat';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { chatNotifications } from '$lib/stores/chatNotifications';
@@ -121,25 +121,22 @@
 			}
 		} else {
 			chatsLoaded = false;
-			metadataPollingService.stop();
 			chatNotifications.clear();
+			clearImageCache();
 		}
+	});
 
-		return () => {
-			metadataPollingService.stop();
-		};
+	// Keeps the chat list and unread state current while signed in.
+	$effect(() => {
+		if (!isSignedIn) return;
+		metadataPollingService.start();
+		return () => metadataPollingService.stop();
 	});
 
 	$effect(() => {
 		if (isSignedIn && $chatStore.chats.length > 0) {
-			const chatIds = $chatStore.chats.map(chat => chat.id);
-			metadataPollingService.start(chatIds);
-
-			// Clean up localStorage data for inactive chats
-			cleanupAllChatData(chatIds);
-		} else if ($chatStore.chats.length === 0) {
-			// No chats to poll
-			metadataPollingService.stop();
+			// Clean up localStorage data for chats the user is no longer in
+			cleanupAllChatData($chatStore.chats.map(chat => chat.id));
 		}
 	});
 
