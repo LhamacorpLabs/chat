@@ -11,6 +11,9 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: "/frontend"
@@ -23,6 +26,9 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
@@ -33,3 +39,6 @@ updates:
     schedule:
       interval: weekly
       time: "07:51"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
