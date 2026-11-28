@@ -143,8 +143,9 @@ class InvitationServiceTest {
 
             when(invitationRepository.findByCode(code)).thenReturn(Optional.of(invitation));
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
-            when(chatRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(invitationRepository.save(any(Invitation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+            when(invitationRepository.claim(code, userId)).thenReturn(Optional.of(invitation));
+            Chat joined = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner"), new Member(userId, "user123")), "owner-456", now(), now(), null);
+            when(chatRepository.addMember(eq(chatId), eq(new Member(userId, "user123")), any())).thenReturn(Optional.of(joined));
 
             Chat result = invitationService.redeemInvitation(code);
 
@@ -152,6 +153,8 @@ class InvitationServiceTest {
             assertNotNull(result);
             assertEquals(chatName, result.name());
             assertTrue(result.members().stream().anyMatch(member -> member.id().equals(userId)));
+            verify(chatRepository, never()).save(any());
+            verify(invitationRepository, never()).save(any());
         }
     }
 
@@ -192,6 +195,56 @@ class InvitationServiceTest {
             assertThrows(BadRequestException.class, () -> {
                 invitationService.redeemInvitation(code);
             });
+        }
+    }
+
+    private static final String CODE = "ABC12345";
+    private static final String CHAT_ID = "chat-123";
+    private static final UserContext USER = new UserContext("user-123", "user123", emptyList());
+
+    private void givenActiveInvitationForChat() {
+        Invitation invitation = new Invitation("inv-123", CODE, CHAT_ID, "owner-456", now(), InvitationStatus.ACTIVE, null);
+        Chat chat = new Chat(CHAT_ID, "Test Chat", List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null);
+        when(invitationRepository.findByCode(CODE)).thenReturn(Optional.of(invitation));
+        when(chatRepository.findById(CHAT_ID)).thenReturn(Optional.of(chat));
+    }
+
+    @Test
+    void testRedeemInvitationLosingTheClaimRaceIsBadRequest() {
+        givenActiveInvitationForChat();
+        when(invitationRepository.claim(CODE, USER.id())).thenReturn(Optional.empty());
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            assertThrows(BadRequestException.class, () -> invitationService.redeemInvitation(CODE));
+        }
+
+        verify(chatRepository, never()).addMember(any(), any(), any());
+    }
+
+    @Test
+    void testRedeemInvitationWhenAlreadyJoinedConcurrentlyIsBadRequest() {
+        givenActiveInvitationForChat();
+        when(invitationRepository.claim(CODE, USER.id())).thenReturn(Optional.of(mock(Invitation.class)));
+        when(chatRepository.addMember(eq(CHAT_ID), any(), any())).thenReturn(Optional.empty());
+        when(chatRepository.existsById(CHAT_ID)).thenReturn(true);
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            assertThrows(BadRequestException.class, () -> invitationService.redeemInvitation(CODE));
+        }
+    }
+
+    @Test
+    void testRedeemInvitationWhenChatDeletedConcurrentlyIsNotFound() {
+        givenActiveInvitationForChat();
+        when(invitationRepository.claim(CODE, USER.id())).thenReturn(Optional.of(mock(Invitation.class)));
+        when(chatRepository.addMember(eq(CHAT_ID), any(), any())).thenReturn(Optional.empty());
+        when(chatRepository.existsById(CHAT_ID)).thenReturn(false);
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            assertThrows(NotFoundException.class, () -> invitationService.redeemInvitation(CODE));
         }
     }
 }
