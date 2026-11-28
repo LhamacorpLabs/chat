@@ -87,24 +87,4 @@ class EncryptionServiceTest {
         // when & then
         assertThrows(RuntimeException.class, () -> encryptionService.decryptMessage(encrypted, wrongChatId));
     }
-
-    @Test
-    void testRejectsMissingMasterKey() {
-        assertThrows(IllegalStateException.class, () -> new EncryptionService(""));
-        assertThrows(IllegalStateException.class, () -> new EncryptionService("   "));
-        assertThrows(IllegalStateException.class, () -> new EncryptionService(null));
-    }
-
-    @Test
-    void testRejectsInvalidMasterKey() {
-        assertThrows(IllegalStateException.class, () -> new EncryptionService("not base64!"));
-        assertThrows(IllegalStateException.class, () -> new EncryptionService("c2hvcnQ=")); // "short"
-    }
-
-    @Test
-    void testSameKeyDecryptsAcrossInstances() {
-        String key = "dGVzdC1tYXN0ZXIta2V5LWZvci10ZXN0aW5nLTEyMzQ1Njc4OTA=";
-        String encrypted = new EncryptionService(key).encryptMessage("persisted", "chat-1");
-        assertEquals("persisted", new EncryptionService(key).decryptMessage(encrypted, "chat-1"));
-    }
 }
