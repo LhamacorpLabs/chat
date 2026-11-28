@@ -231,6 +231,20 @@
 		};
 	});
 
+	// The chat list is refreshed in the background. If this chat drops out of it (deleted, or
+	// the user was removed), go home. Only after it was seen in the list, so a list that is
+	// still loading doesn't count as removed.
+	let chatSeenInList: string | null = null;
+	$effect(() => {
+		const id = chatId;
+		if ($chatStore.chats.some(chat => chat.id === id)) {
+			chatSeenInList = id;
+		} else if (chatSeenInList === id && !$chatStore.isLoading) {
+			chatSeenInList = null;
+			goto(resolve('/(app)'), { replaceState: true });
+		}
+	});
+
 	$effect(() => {
 		if (messageInputElement && !isSending) {
 			// Only auto-focus on desktop, not on mobile
