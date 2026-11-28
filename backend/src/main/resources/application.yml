@@ -1,0 +1,44 @@
+server:
+  port: ${port:8080}
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 5MB
+
+clients:
+  secrets:
+    url: ${secrets_url:http://secrets-be.internal}
+    key: ${iam_key}
+    secret: ${iam_secret}
+  api:
+    auth:
+      url: ${auth_api:}
+
+chat:
+  encryption:
+    master-key: ${chat_master_key:}
+
+mqtt:
+  broker: ${mqtt_broker:tcp://localhost:1883}
+  username: ${mqtt_username:}
+  password: ${mqtt_password:}
+
+management:
+  info:
+    git:
+      mode: simple
+  endpoints:
+    web:
+      exposure:
+        include: info,health
+      cors:
+        allowed-origins: "*"
+        allowed-methods: GET
+        allowed-headers: "*"
+        max-age: 3600
