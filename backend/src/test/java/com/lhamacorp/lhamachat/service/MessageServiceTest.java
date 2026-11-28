@@ -22,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static java.util.Collections.emptyList;
 import static org.junit.jupiter.api.Assertions.*;
@@ -263,7 +264,7 @@ class MessageServiceTest {
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
             when(chatService.validateChatMembership("my-chat", userId)).thenReturn(myChat);
-            when(messageRepository.findById("msg-other")).thenReturn(java.util.Optional.of(otherChatMessage));
+            when(messageRepository.findById("msg-other")).thenReturn(Optional.of(otherChatMessage));
 
             assertThrows(NotFoundException.class, () -> messageService.get("my-chat", "msg-other"));
             verifyNoInteractions(messageDecryptionService);
@@ -280,7 +281,7 @@ class MessageServiceTest {
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
             when(chatService.validateChatMembership("my-chat", userId)).thenReturn(myChat);
-            when(messageRepository.findById("msg-1")).thenReturn(java.util.Optional.of(ownMessageElsewhere));
+            when(messageRepository.findById("msg-1")).thenReturn(Optional.of(ownMessageElsewhere));
 
             assertThrows(NotFoundException.class, () -> messageService.delete("my-chat", "msg-1"));
             verify(messageRepository, never()).save(any(Message.class));

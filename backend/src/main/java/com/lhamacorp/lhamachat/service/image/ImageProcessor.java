@@ -28,8 +28,7 @@ public class ImageProcessor {
     private final Tika tika = new Tika();
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/gif");
     private static final int MAX_WIDTH = 1920;
-    // Checked from the header before decoding: a small file can declare dimensions that
-    // need gigabytes of memory once decoded (decompression bomb).
+    // Checked before decoding, to reject decompression bombs.
     private static final int MAX_SIDE = 12_000;
     private static final long MAX_PIXELS = 40_000_000L;
 
@@ -141,7 +140,6 @@ public class ImageProcessor {
                     throw new IllegalArgumentException("Invalid image data");
                 }
                 if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
-                    // 413, which the chat page shows as "image too large".
                     throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
                 }
             } finally {

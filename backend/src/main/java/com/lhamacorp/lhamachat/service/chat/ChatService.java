@@ -52,8 +52,6 @@ public class ChatService {
         return repository.save(toSave);
     }
 
-    // Not cached: a cache keyed by chat id would skip the membership check for every
-    // user after the first one. The membership check already loads the chat by id.
     public Chat getMetadata(String id) {
         return get(id);
     }

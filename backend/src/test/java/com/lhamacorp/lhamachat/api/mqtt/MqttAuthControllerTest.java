@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,7 +106,7 @@ class MqttAuthControllerTest {
     void aclAllowsMemberToReadAndSubscribeMessages() {
         assertEquals(HttpStatus.OK, controller.checkAcl("token", "chat/c1/messages", READ, null).getStatusCode());
         assertEquals(HttpStatus.OK, controller.checkAcl("token", "chat/c1/messages", SUBSCRIBE, null).getStatusCode());
-        verify(chatService, org.mockito.Mockito.times(2)).validateChatMembership("c1", "u1");
+        verify(chatService, times(2)).validateChatMembership("c1", "u1");
     }
 
     @Test

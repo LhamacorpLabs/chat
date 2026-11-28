@@ -16,18 +16,6 @@ import java.security.MessageDigest;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
-/**
- * HTTP auth backend for the MQTT broker (Mosquitto-style auth plugin).
- *
- * <p>Clients connect with their access token as both username and password. The broker
- * calls {@code auth} on CONNECT (with username and password) and {@code acl} on
- * SUBSCRIBE/PUBLISH (with the username only), so the username must be the token for the
- * ACL check to identify the user.
- *
- * <p>The superuser is the backend itself, which publishes chat messages. It is the only
- * client allowed to write to {@code chat/{id}/messages}; members may only read it, and
- * may read and write {@code chat/{id}/typing}.
- */
 @RestController
 @RequestMapping("api/mqtt")
 public class MqttAuthController {
@@ -58,9 +46,7 @@ public class MqttAuthController {
                     : ResponseEntity.status(UNAUTHORIZED).build();
         }
 
-        // The ACL hook only receives the username, so it must be the same token that is
-        // validated here. Otherwise a client could authenticate with its own token and
-        // claim an arbitrary username.
+        // The ACL hook only receives the username, so it must be the validated token.
         if (password == null || password.isBlank() || !password.equals(username)) {
             return ResponseEntity.status(UNAUTHORIZED).build();
         }
@@ -99,8 +85,7 @@ public class MqttAuthController {
             return ResponseEntity.status(FORBIDDEN).build();
         }
 
-        // Only the backend publishes chat messages; a member writing there could inject
-        // messages that appear to come from someone else.
+        // Only the backend (superuser) publishes chat messages.
         if ("messages".equals(ref.kind()) && (access & ACC_WRITE) != 0) {
             return ResponseEntity.status(FORBIDDEN).build();
         }
@@ -149,7 +134,6 @@ public class MqttAuthController {
         return null;
     }
 
-    // MQTT wildcards would let one subscription span several chats.
     private static boolean isConcreteSegment(String segment) {
         return !segment.isBlank() && !segment.contains("+") && !segment.contains("#");
     }

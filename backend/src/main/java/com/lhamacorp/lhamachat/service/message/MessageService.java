@@ -37,7 +37,6 @@ public class MessageService {
 
     public MessageResponse get(String chatId, String messageId) {
         Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
-        // The membership check is for chatId, so the message must belong to that chat.
         Message message = repository.findById(messageId)
                 .filter(m -> chatId.equals(m.chatId()))
                 .orElseThrow(() -> new NotFoundException("Message not found"));

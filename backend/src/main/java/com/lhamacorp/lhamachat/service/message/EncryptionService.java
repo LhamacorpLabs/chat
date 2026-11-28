@@ -170,11 +170,7 @@ public class EncryptionService {
         return okm;
     }
 
-    /**
-     * Load the master key from configuration. There is deliberately no fallback: a key
-     * generated at startup would make every stored message unreadable after a restart,
-     * and would differ between instances.
-     */
+    // No generated fallback: it would make stored messages unreadable after a restart.
     private static SecretKey initializeMasterKey(String masterKeyBase64) {
         if (masterKeyBase64 == null || masterKeyBase64.isBlank()) {
             throw new IllegalStateException(

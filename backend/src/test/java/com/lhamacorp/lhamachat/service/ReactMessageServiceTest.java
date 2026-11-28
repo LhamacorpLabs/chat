@@ -94,7 +94,6 @@ class ReactMessageServiceTest {
         verifyNoInteractions(repository);
     }
 
-
     @Test
     void testFindReactsRejectsNonMembers() {
         when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenThrow(new ForbiddenException("forbidden"));
