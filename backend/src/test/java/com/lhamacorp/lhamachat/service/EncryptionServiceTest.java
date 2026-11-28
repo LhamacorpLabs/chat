@@ -98,7 +98,14 @@ class EncryptionServiceTest {
     @Test
     void testRejectsInvalidMasterKey() {
         assertThrows(IllegalStateException.class, () -> new EncryptionService("not base64!"));
-        assertThrows(IllegalStateException.class, () -> new EncryptionService("c2hvcnQ=")); // "short"
+    }
+
+    @Test
+    void testAcceptsShortMasterKey() {
+        // HKDF accepts key material of any length, and existing deployments may use a short key.
+        EncryptionService shortKey = new EncryptionService("c2hvcnQ="); // "short", 5 bytes
+        String encrypted = shortKey.encryptMessage("hello", "chat-1");
+        assertEquals("hello", shortKey.decryptMessage(encrypted, "chat-1"));
     }
 
     @Test

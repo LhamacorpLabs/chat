@@ -28,7 +28,6 @@ public class EncryptionService {
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 16;
     private static final String HKDF_INFO = "lhama-chat-encryption";
-    private static final int MIN_MASTER_KEY_BYTES = 16;
 
     private final SecretKey masterKey;
     private final SecureRandom secureRandom;
@@ -184,9 +183,8 @@ public class EncryptionService {
             throw new IllegalStateException("chat.encryption.master-key is not valid base64", e);
         }
 
-        if (keyBytes.length < MIN_MASTER_KEY_BYTES) {
-            throw new IllegalStateException(
-                    "chat.encryption.master-key must be at least " + MIN_MASTER_KEY_BYTES + " bytes");
+        if (keyBytes.length == 0) {
+            throw new IllegalStateException("chat.encryption.master-key is empty");
         }
 
         return new SecretKeySpec(keyBytes, ALGORITHM);
