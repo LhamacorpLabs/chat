@@ -29,6 +29,7 @@ public class MessageService {
 
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_MESSAGE_LENGTH = 10_000;
+    private static final String DELETED_MESSAGE = "[deleted message]";
 
     private final MessageRepository repository;
     private final ChatService chatService;
@@ -46,13 +47,7 @@ public class MessageService {
                 .filter(m -> chatId.equals(m.chatId()))
                 .orElseThrow(() -> new NotFoundException("Message not found"));
 
-        return new MessageResponse(
-                message.id(),
-                message.chatId(),
-                message.userId(),
-                mapUsername(message.userId(), chat),
-                encryptService.getDecryptedMessage(message, message.chatId()),
-                message.createdAt());
+        return toResponse(message, encryptService.getDecryptedMessage(message, chatId), chat);
     }
 
     public PagedMessageResponse get(String chatId, int limit, String before, String after) {
@@ -88,28 +83,14 @@ public class MessageService {
             messages = messages.subList(0, Math.min(limit, messages.size()));
         }
 
-        List<MessageResponse> messageResponses = messages.stream().map(message -> {
-            String decryptedContent = encryptService.getDecryptedMessage(message, chatId);
+        List<MessageResponse> responses = messages.stream()
+                .map(message -> toResponse(message, encryptService.getDecryptedMessage(message, chatId), chat))
+                .toList();
 
-            return new MessageResponse(
-                    message.id(),
-                    message.chatId(),
-                    message.userId(),
-                    mapUsername(message.userId(), chat),
-                    decryptedContent,
-                    message.createdAt()
-            );
-        }).toList();
-
-        String nextCursor = null;
-        String prevCursor = null;
-
-        if (!messageResponses.isEmpty()) {
-            nextCursor = messageResponses.getLast().id();
-            prevCursor = messageResponses.getFirst().id();
+        if (responses.isEmpty()) {
+            return new PagedMessageResponse(responses, null, null, hasMore);
         }
-
-        return new PagedMessageResponse(messageResponses, nextCursor, prevCursor, hasMore);
+        return new PagedMessageResponse(responses, responses.getLast().id(), responses.getFirst().id(), hasMore);
     }
 
     public MessageResponse save(String chatId, String message) {
@@ -123,30 +104,17 @@ public class MessageService {
         String userId = UserContextHolder.get().id();
         Chat chat = chatService.validateChatMembership(chatId, userId);
 
-        String encryptedMessage = encryptService.encryptMessage(message, chatId);
+        Instant now = now();
+        Message saved = repository.save(new Message(getUlid().toString(), chatId, userId, encryptService.encryptMessage(message, chatId), now));
+        chatService.updateLastMessage(chatId, now);
 
-        Ulid id = getUlid();
-        Message toSave = new Message(id.toString(), chatId, userId, encryptedMessage, now());
-
-        Message saved = repository.save(toSave);
-        chatService.updateLastMessage(saved.chatId(), now());
-
-        return new MessageResponse(
-                saved.id(),
-                saved.chatId(),
-                saved.userId(),
-                mapUsername(saved.userId(), chat),
-                message,
-                saved.createdAt()
-        );
+        return toResponse(saved, message, chat);
     }
 
     @CacheEvict(value = "decryptedMessages", key = "#messageId")
     public MessageResponse delete(String chatId, String messageId) {
         String userId = UserContextHolder.get().id();
         Chat chat = chatService.validateChatMembership(chatId, userId);
-
-        String deletedMessage = "[deleted message]";
 
         Message updated = repository.findById(messageId)
                 .filter(m -> chatId.equals(m.chatId()))
@@ -155,21 +123,19 @@ public class MessageService {
                         m.id(),
                         m.chatId(),
                         m.userId(),
-                        encryptService.encryptMessage(deletedMessage, chatId),
+                        encryptService.encryptMessage(DELETED_MESSAGE, chatId),
                         m.createdAt()
                 ))).orElseThrow(() -> new NotFoundException("Message not found"));
 
-        return new MessageResponse(
-                updated.id(),
-                updated.chatId(),
-                updated.userId(),
-                mapUsername(updated.userId(), chat),
-                deletedMessage,
-                updated.createdAt()
-        );
+        return toResponse(updated, DELETED_MESSAGE, chat);
     }
 
-    private String mapUsername(String userId, Chat chat) {
+    private static MessageResponse toResponse(Message message, String content, Chat chat) {
+        return new MessageResponse(message.id(), message.chatId(), message.userId(),
+                mapUsername(message.userId(), chat), content, message.createdAt());
+    }
+
+    private static String mapUsername(String userId, Chat chat) {
         return chat.members().stream()
                 .filter(member -> member.id().equals(userId))
                 .findFirst()

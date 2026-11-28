@@ -4,7 +4,6 @@ import { loadPersisted, savePersisted } from '../utils/localJsonStore.js';
 
 const STORAGE_KEY = 'member_colors';
 
-// Member color interfaces
 export interface MemberColors {
 	[memberId: string]: string;
 }
@@ -13,39 +12,30 @@ export interface MemberColorsState {
 	[chatId: string]: MemberColors;
 }
 
-// Theme-optimized color palette with excellent visibility in both light and dark modes
-// Each color tested for contrast against white (#ffffff) and dark gray (#1a1a1a) backgrounds
+// Readable on both light and dark backgrounds.
 const MEMBER_COLORS = [
 	'#E74C3C', '#3498DB', '#27AE60', '#E67E22', '#9B59B6', '#1ABC9C',
 	'#E91E63', '#D35400', '#2980B9', '#8BC34A', '#AD1457', '#FF9800',
 	'#795548', '#673AB7', '#009688', '#F44336', '#607D8B', '#4CAF50'
 ];
 
-// Initial state
-const initialState: MemberColorsState = {};
+export const memberColorsStore = writable<MemberColorsState>({});
 
-// Main member colors store
-export const memberColorsStore = writable<MemberColorsState>(initialState);
-
-// Hash function for consistent color assignment
-function hashString(str: string): number {
-	let hash = 0;
-	for (let i = 0; i < str.length; i++) {
-		const char = str.charCodeAt(i);
-		hash = ((hash << 5) - hash) + char;
-		hash = hash & hash; // Convert to 32bit integer
-	}
-	return Math.abs(hash);
-}
-
-// Get color for a specific member
+// A stable color per member id, so it's the same everywhere they appear.
 function getColorForMember(memberId: string): string {
-	const hash = hashString(memberId);
-	const colorIndex = hash % MEMBER_COLORS.length;
-	return MEMBER_COLORS[colorIndex];
+	let hash = 0;
+	for (let i = 0; i < memberId.length; i++) {
+		hash = ((hash << 5) - hash + memberId.charCodeAt(i)) | 0;
+	}
+	return MEMBER_COLORS[Math.abs(hash) % MEMBER_COLORS.length];
 }
 
-// Load member colors from localStorage on app start
+function saveChatColors(chatId: string, chatColors: MemberColors) {
+	const newState: MemberColorsState = { ...get(memberColorsStore), [chatId]: chatColors };
+	memberColorsStore.set(newState);
+	savePersisted(STORAGE_KEY, newState);
+}
+
 export function loadMemberColors() {
 	const colors = loadPersisted<MemberColorsState | null>(STORAGE_KEY, null, () => {
 		if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
@@ -53,96 +43,39 @@ export function loadMemberColors() {
 	if (colors) memberColorsStore.set(colors);
 }
 
-// Save member colors to localStorage
-function saveMemberColors(colors: MemberColorsState) {
-	savePersisted(STORAGE_KEY, colors);
-}
-
-// Get assigned color for a member, or assign a new one if needed
 export function getMemberColor(chatId: string, memberId: string): string {
-	const currentState = get(memberColorsStore);
-	const chatColors = currentState[chatId] ?? {};
+	const chatColors = get(memberColorsStore)[chatId] ?? {};
+	if (chatColors[memberId]) return chatColors[memberId];
 
-	// Check if member already has a color
-	if (chatColors[memberId]) {
-		return chatColors[memberId];
-	}
-
-	// Assign new color
 	const color = getColorForMember(memberId);
-	const newState: MemberColorsState = {
-		...currentState,
-		[chatId]: { ...chatColors, [memberId]: color }
-	};
-
-	// Update store and save to localStorage
-	memberColorsStore.set(newState);
-	saveMemberColors(newState);
-
+	saveChatColors(chatId, { ...chatColors, [memberId]: color });
 	return color;
 }
 
-// Assign colors to all members in a chat
-export function assignColorsForChat(chatId: string, members: ChatMember[]): void {
-	// Skip color assignment for 2-person chats
-	if (members.length <= 2) {
-		return;
-	}
-
-	const currentState = get(memberColorsStore);
-	const chatColors = { ...(currentState[chatId] ?? {}) };
-
-	let hasNewColors = false;
-
-	// Assign colors to members that don't have them
-	members.forEach(member => {
-		if (!chatColors[member.id]) {
-			chatColors[member.id] = getColorForMember(member.id);
-			hasNewColors = true;
-		}
-	});
-
-	// Update store and save if there were new colors assigned
-	if (hasNewColors) {
-		const newState: MemberColorsState = { ...currentState, [chatId]: chatColors };
-		memberColorsStore.set(newState);
-		saveMemberColors(newState);
-	}
-}
-
-// Assign color to a single new member
-export function addMemberColor(chatId: string, memberId: string): string {
-	const currentState = get(memberColorsStore);
-	const chatColors = currentState[chatId] ?? {};
-
-	// Check if member already has a color
-	if (Object.prototype.hasOwnProperty.call(chatColors, memberId)) {
-		return chatColors[memberId];
-	}
-
-	// Get the chat's existing member count to determine if colors should be used
-	const memberCount = Object.keys(chatColors).length + 1; // +1 for the new member
-
-	// Skip color assignment for 2-person chats
-	if (memberCount <= 2) {
-		return '';
-	}
-
-	// Assign new color
-	const color = getColorForMember(memberId);
-	const newState: MemberColorsState = {
-		...currentState,
-		[chatId]: { ...chatColors, [memberId]: color }
-	};
-
-	// Update store and save
-	memberColorsStore.set(newState);
-	saveMemberColors(newState);
-
-	return color;
-}
-
-// Check if a chat should use member colors (more than 2 people)
+// Colors are only used in chats with more than two people.
 export function shouldUseMemberColors(members: ChatMember[]): boolean {
 	return members.length > 2;
+}
+
+export function assignColorsForChat(chatId: string, members: ChatMember[]): void {
+	if (!shouldUseMemberColors(members)) return;
+
+	const chatColors = { ...(get(memberColorsStore)[chatId] ?? {}) };
+	const missing = members.filter(member => !chatColors[member.id]);
+	if (missing.length === 0) return;
+
+	for (const member of missing) chatColors[member.id] = getColorForMember(member.id);
+	saveChatColors(chatId, chatColors);
+}
+
+export function addMemberColor(chatId: string, memberId: string): string {
+	const chatColors = get(memberColorsStore)[chatId] ?? {};
+	if (Object.prototype.hasOwnProperty.call(chatColors, memberId)) return chatColors[memberId];
+
+	// The new member plus those already colored.
+	if (Object.keys(chatColors).length + 1 <= 2) return '';
+
+	const color = getColorForMember(memberId);
+	saveChatColors(chatId, { ...chatColors, [memberId]: color });
+	return color;
 }

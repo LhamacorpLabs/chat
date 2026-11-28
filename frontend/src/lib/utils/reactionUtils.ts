@@ -1,9 +1,5 @@
 import type { Message, MessageReaction, ReactionSummary, ReactionType } from '../types/chat';
 
-/**
- * Merges messages with per-message reaction data
- * Uses the new API structure where reactions are fetched per message
- */
 export function mergeMessagesWithPerMessageReactions(
 	messages: Message[],
 	reactionsByMessage: { [messageId: string]: MessageReaction[] },
@@ -19,7 +15,6 @@ export function mergeMessagesWithPerMessageReactions(
 			};
 		}
 
-		// Group reactions by type and count users
 		const reactionGroups = new Map<ReactionType, { count: number; users: Array<{ userId: string; username: string }> }>();
 
 		for (const reaction of messageReactions) {
@@ -31,11 +26,10 @@ export function mergeMessagesWithPerMessageReactions(
 			group.count += 1;
 			group.users.push({
 				userId: reaction.userId,
-				username: chatMembers[reaction.userId] || reaction.userId // fallback to userId if username not available
+				username: chatMembers[reaction.userId] || reaction.userId
 			});
 		}
 
-		// Convert to ReactionSummary array
 		const reactionSummaries: ReactionSummary[] = Array.from(reactionGroups.entries()).map(
 			([type, group]) => ({
 				type,
@@ -100,9 +94,6 @@ export function getUserReactionForMessage(
 	return null;
 }
 
-/**
- * Checks if a message has any reactions
- */
 export function messageHasReactions(message: Message): boolean {
 	return message.reactions != null && message.reactions.length > 0;
 }

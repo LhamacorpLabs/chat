@@ -1,7 +1,4 @@
-/**
- * localStorage Management and Cleanup Utilities
- * Prevents localStorage from growing unbounded and manages old data
- */
+// Keeps localStorage from growing unbounded with data for chats the user is no longer in.
 
 interface LocalStorageStats {
 	totalKeys: number;
@@ -9,16 +6,14 @@ interface LocalStorageStats {
 	keysBySize: Array<{ key: string; size: number }>;
 }
 
-/**
- * Calculate the approximate size of a string in bytes
- */
+const ESSENTIAL_KEYS = ['auth_data', 'theme', 'palette'];
+const EMERGENCY_THRESHOLD_BYTES = 5 * 1024 * 1024;
+const CLEANUP_INTERVAL_MS = 30 * 60 * 1000;
+
 function getStringSize(str: string): number {
 	return new Blob([str]).size;
 }
 
-/**
- * Get statistics about current localStorage usage
- */
 export function getLocalStorageStats(): LocalStorageStats {
 	const keysBySize: Array<{ key: string; size: number }> = [];
 	let totalSize = 0;
@@ -26,8 +21,7 @@ export function getLocalStorageStats(): LocalStorageStats {
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
 		if (key) {
-			const value = localStorage.getItem(key) || '';
-			const size = getStringSize(key) + getStringSize(value);
+			const size = getStringSize(key) + getStringSize(localStorage.getItem(key) || '');
 			keysBySize.push({ key, size });
 			totalSize += size;
 		}
@@ -40,150 +34,65 @@ export function getLocalStorageStats(): LocalStorageStats {
 	};
 }
 
-/**
- * Clean up member colors for chats that no longer exist
- */
-export function cleanupMemberColors(activeChatIds: string[]): void {
+// Deletes the entries of a chatId-keyed map that aren't in activeChatIds; true if any were.
+function pruneChatIds(map: Record<string, unknown> | undefined, activeChatIds: string[]): boolean {
+	if (!map) return false;
+	let changed = false;
+	for (const chatId of Object.keys(map)) {
+		if (!activeChatIds.includes(chatId)) {
+			delete map[chatId];
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+// Loads a JSON entry, lets prune() edit it in place, and writes it back if prune() changed it.
+function pruneStoredJson(key: string, prune: (data: Record<string, Record<string, unknown> | undefined>) => boolean): void {
 	try {
-		const memberColorsData = localStorage.getItem('member_colors');
-		if (!memberColorsData) return;
-
-		const memberColors = JSON.parse(memberColorsData);
-		let hasChanges = false;
-
-		// Remove colors for chats that are no longer active
-		Object.keys(memberColors).forEach(chatId => {
-			if (!activeChatIds.includes(chatId)) {
-				delete memberColors[chatId];
-				hasChanges = true;
-			}
-		});
-
-		if (hasChanges) {
-			localStorage.setItem('member_colors', JSON.stringify(memberColors));
-					}
+		const raw = localStorage.getItem(key);
+		if (!raw) return;
+		const data = JSON.parse(raw);
+		if (prune(data)) {
+			localStorage.setItem(key, JSON.stringify(data));
+		}
 	} catch (error) {
-		console.warn('Failed to cleanup member colors:', error);
+		console.warn(`Failed to clean up ${key}:`, error);
 	}
 }
 
-/**
- * Clean up chat notifications for chats that no longer exist
- */
-export function cleanupChatNotifications(activeChatIds: string[]): void {
-	try {
-		const notificationData = localStorage.getItem('chat-notifications');
-		if (!notificationData) return;
-
-		const notifications = JSON.parse(notificationData);
-		let hasChanges = false;
-
-		// Clean up lastKnownTimestamps
-		if (notifications.lastKnownTimestamps) {
-			Object.keys(notifications.lastKnownTimestamps).forEach(chatId => {
-				if (!activeChatIds.includes(chatId)) {
-					delete notifications.lastKnownTimestamps[chatId];
-					hasChanges = true;
-				}
-			});
-		}
-
-		// Clean up hasUnreadMessages
-		if (notifications.hasUnreadMessages) {
-			Object.keys(notifications.hasUnreadMessages).forEach(chatId => {
-				if (!activeChatIds.includes(chatId)) {
-					delete notifications.hasUnreadMessages[chatId];
-					hasChanges = true;
-				}
-			});
-		}
-
-		if (hasChanges) {
-			localStorage.setItem('chat-notifications', JSON.stringify(notifications));
-					}
-	} catch (error) {
-		console.warn('Failed to cleanup chat notifications:', error);
-	}
-}
-
-/**
- * Clean up chat mute settings for chats that no longer exist
- */
-export function cleanupChatMutes(activeChatIds: string[]): void {
-	try {
-		const muteData = localStorage.getItem('chat-mute-settings');
-		if (!muteData) return;
-
-		const parsed = JSON.parse(muteData);
-		const mutedChats = parsed.mutedChats || {};
-		let hasChanges = false;
-
-		Object.keys(mutedChats).forEach(chatId => {
-			if (!activeChatIds.includes(chatId)) {
-				delete mutedChats[chatId];
-				hasChanges = true;
-			}
-		});
-
-		if (hasChanges) {
-			localStorage.setItem('chat-mute-settings', JSON.stringify({ ...parsed, mutedChats }));
-		}
-	} catch (error) {
-		console.warn('Failed to cleanup chat mute settings:', error);
-	}
-}
-
-/**
- * Comprehensive cleanup of all chat-related localStorage data
- */
 export function cleanupAllChatData(activeChatIds: string[]): void {
-
-	cleanupMemberColors(activeChatIds);
-	cleanupChatNotifications(activeChatIds);
-	cleanupChatMutes(activeChatIds);
+	pruneStoredJson('member_colors', data => pruneChatIds(data, activeChatIds));
+	pruneStoredJson('chat-notifications', data => {
+		const timestampsChanged = pruneChatIds(data.lastKnownTimestamps, activeChatIds);
+		const unreadChanged = pruneChatIds(data.hasUnreadMessages, activeChatIds);
+		return timestampsChanged || unreadChanged;
+	});
+	pruneStoredJson('chat-mute-settings', data => pruneChatIds(data.mutedChats, activeChatIds));
 }
 
-/**
- * Emergency cleanup when localStorage is getting too large
- * Removes oldest data entries to free up space
- */
+// Removes the smallest 30% of keys, keeping the session and appearance settings.
 export function emergencyCleanup(): void {
 	const stats = getLocalStorageStats();
-	const MAX_SIZE = 5 * 1024 * 1024; // 5MB threshold
-
-	if (stats.estimatedSize < MAX_SIZE) {
-		return; // No cleanup needed
-	}
+	if (stats.estimatedSize < EMERGENCY_THRESHOLD_BYTES) return;
 
 	console.warn(`localStorage is large (${Math.round(stats.estimatedSize / 1024)}KB), performing emergency cleanup`);
 
-	// Remove non-essential data first
-	const nonEssentialKeys = stats.keysBySize
-		.filter(item => !['auth_data', 'theme', 'palette'].includes(item.key))
-		.slice(-Math.floor(stats.keysBySize.length * 0.3)); // Remove bottom 30%
+	const removeCount = Math.floor(stats.keysBySize.length * 0.3);
+	if (removeCount === 0) return;
 
-	nonEssentialKeys.forEach(item => {
-		localStorage.removeItem(item.key);
-	});
+	stats.keysBySize
+		.filter(item => !ESSENTIAL_KEYS.includes(item.key))
+		.slice(-removeCount)
+		.forEach(item => localStorage.removeItem(item.key));
 }
 
-/**
- * Schedule periodic cleanup to run
- * Call this once on app startup
- */
 export function schedulePeriodicCleanup(): void {
-	// Run cleanup every 30 minutes
 	setInterval(() => {
 		try {
-			const stats = getLocalStorageStats();
-
-			// Only run emergency cleanup if we're using significant space
-			if (stats.estimatedSize > 2 * 1024 * 1024) { // 2MB threshold
-				emergencyCleanup();
-			}
+			emergencyCleanup();
 		} catch (error) {
 			console.warn('Periodic cleanup failed:', error);
 		}
-	}, 30 * 60 * 1000); // 30 minutes
+	}, CLEANUP_INTERVAL_MS);
 }
-

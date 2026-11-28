@@ -13,7 +13,6 @@
 	import ParsedMessage from '$lib/components/ParsedMessage.svelte';
 	import MessageGif from '$lib/components/MessageGif.svelte';
 	import MessageReactions from '$lib/components/MessageReactions.svelte';
-	import { hasImages } from '$lib/utils/imageMessages';
 	import { optimizePastedImage } from '$lib/utils/pastedImage';
 	import {
 		assignColorsForChat,
@@ -29,7 +28,7 @@
 	import { playNotificationSound, isWindowFocused } from '$lib/utils/notificationSound';
 	import { showMessageNotification } from '$lib/utils/osNotification';
 	import { chatMuteStore } from '$lib/stores/chatMute';
-	import { hasReply, formatReplyMessage, parseReplyMessage } from '$lib/utils/replyMessages';
+	import { hasReplyOrImages, formatMessageContent, parseMessageContent } from '$lib/utils/messageContent';
 	import ReplyPreview from '$lib/components/ReplyPreview.svelte';
 	import EmojiPicker from '$lib/components/EmojiPicker.svelte';
 	import EmojiAutocomplete from '$lib/components/EmojiAutocomplete.svelte';
@@ -45,8 +44,6 @@
 	import { runCommand, type HelpEntry } from '$lib/commands';
 	import CommandHelp from '$lib/components/CommandHelp.svelte';
 	import Toast from '$lib/components/ui/Toast.svelte';
-
-	// Realtime mode: 'mqtt' or 'polling'
 
 	interface PageData {
 		chatId: string;
@@ -149,13 +146,13 @@
 	let highlightedMessageId = $state<string | null>(null);
 	let selectedMessageIndex = $state(-1);
 
-	// Track favorited messages locally
 	let favoriteMessageIds = new SvelteSet<string>();
 
 	const chatId = $derived(data.chatId);
 	const currentChat = $derived(data.chat);
 	const chatName = $derived(currentChat.name);
 	const isOwner = $derived(data.isOwner);
+	const memberNames = $derived(Object.fromEntries(currentChat.members.map(m => [m.id, m.name])));
 
 	const quickReactions: { type: ReactionType; emoji: string; label: string }[] = [
 		{ type: 'LIKE', emoji: '👍', label: 'Like' },
@@ -183,23 +180,24 @@
 		}))
 	);
 
-	// Memory management constants
-	const MAX_MESSAGES_IN_MEMORY = 500; // Keep max 500 messages in memory
-	const CLEANUP_THRESHOLD = 600; // Cleanup when we exceed this
+	const PAGE_SIZE = 50;
+	const MAX_MESSAGES_IN_MEMORY = 500;
+	const CLEANUP_THRESHOLD = 600;
 
-	/**
-	 * Cleans up message array to prevent unbounded memory growth
-	 * Keeps recent messages and preserves scroll position
-	 */
+	// Drops the oldest messages once there are too many; they can be paged back in.
 	function cleanupMessages() {
 		if (messages.length > CLEANUP_THRESHOLD) {
-			// Keep the most recent messages (from the end of the array)
-			const newMessages = messages.slice(-MAX_MESSAGES_IN_MEMORY);
-			messages = newMessages;
-
-			// If we cleaned up older messages, we have more to load
+			messages = messages.slice(-MAX_MESSAGES_IN_MEMORY);
+			nextCursor = messages[0].id;
 			hasMoreMessages = true;
 		}
+	}
+
+	async function fetchLatestPage(token: string) {
+		const page = await fetchMessagesPaginated(token, chatId, PAGE_SIZE);
+		const latest = page.messages.reverse();
+		const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, latest.map(m => m.id));
+		return { page, messages: mergeMessagesWithPerMessageReactions(latest, reactionsByMessage, memberNames) };
 	}
 
 	// Only signing in/out should (re)load the chat, not a token rotation: the
@@ -522,10 +520,7 @@
 	}
 
 	function handleNewMessage(newMsg: Message) {
-		// Capture this before the append below changes it.
 		const shouldFollow = wasAtBottom();
-
-		// Add the new message to the messages array
 		messages = [...messages, newMsg];
 
 		if (shouldFollow) {
@@ -535,10 +530,8 @@
 			newMessagesBelowCount += 1;
 		}
 
-		// Refresh reactions when there's chat activity to show others' reactions
 		refreshReactions();
 
-		// Handle notifications for messages from other users
 		if (newMsg.username !== $authStore.user?.username && !isWindowFocused()) {
 			hasUnreadMessages = true;
 
@@ -556,12 +549,10 @@
 			}
 		}
 
-		// Update colors if needed
 		if (shouldUseColors && newMsg.username !== $authStore.user?.username) {
 			addMemberColor(chatId, newMsg.userId);
 		}
 
-		// Clean up messages if we have too many
 		cleanupMessages();
 	}
 
@@ -586,30 +577,10 @@
 		error = null;
 
 		try {
-			// Fetch messages first
-			const messagesResponse = await fetchMessagesPaginated(token, chatId, 50);
-			const reversedMessages = messagesResponse.messages.reverse();
-
-			// Fetch reactions for all visible messages in parallel
-			const messageIds = reversedMessages.map(m => m.id);
-			const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, messageIds);
-
-			// Create member mapping from chat data
-			const memberMapping: { [userId: string]: string } = {};
-			for (const member of data.chat.members) {
-				memberMapping[member.id] = member.name;
-			}
-
-			// Merge reactions with messages
-			const messagesWithReactions = mergeMessagesWithPerMessageReactions(
-				reversedMessages,
-				reactionsByMessage,
-				memberMapping
-			);
-
-			messages = messagesWithReactions;
-			nextCursor = messagesResponse.nextCursor;
-			hasMoreMessages = messagesResponse.hasMore;
+			const latest = await fetchLatestPage(token);
+			messages = latest.messages;
+			nextCursor = latest.page.nextCursor;
+			hasMoreMessages = latest.page.hasMore;
 
 			const lastKnownTimestamp = chatNotifications.getLastKnownTimestamp(chatId);
 			const firstUnreadIndex = lastKnownTimestamp
@@ -637,25 +608,9 @@
 		if (!token || !$authStore.user) return;
 
 		try {
-			const messagesResponse = await fetchMessagesPaginated(token, chatId, 50);
-			const reversedMessages = messagesResponse.messages.reverse();
-
-			const messageIds = reversedMessages.map(m => m.id);
-			const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, messageIds);
-
-			const memberMapping: { [userId: string]: string } = {};
-			for (const member of data.chat.members) {
-				memberMapping[member.id] = member.name;
-			}
-
-			const messagesWithReactions = mergeMessagesWithPerMessageReactions(
-				reversedMessages,
-				reactionsByMessage,
-				memberMapping
-			);
-
+			const latest = await fetchLatestPage(token);
 			const existingIds = new Set(messages.map(m => m.id));
-			const newMessages = messagesWithReactions.filter(m => !existingIds.has(m.id));
+			const newMessages = latest.messages.filter(m => !existingIds.has(m.id));
 
 			if (newMessages.length > 0) {
 				const shouldFollow = wasAtBottom();
@@ -675,21 +630,18 @@
 		}
 	}
 
-	// Optimistically update a specific message's reactions without refreshing all messages
-	// Handles adding, removing, or changing user's reaction to a message
+	// Applies the reaction locally first (add, change or remove), then syncs with the server.
 	async function updateMessageReaction(messageId: string, reactionType?: 'FUNNY' | 'LIKE' | 'LOVE') {
 		const token = $authStore.token;
 		const user = $authStore.user;
 		if (!token || !user) return;
 
-		// Find the message index
 		const messageIndex = messages.findIndex(m => m.id === messageId);
 		if (messageIndex === -1) return;
 
 		const currentMessage = messages[messageIndex];
 		const currentUserReaction = getUserReactionForMessage(currentMessage, user.username);
 
-		// Create optimistic update
 		let newReactions: ReactionSummary[] = [...(currentMessage.reactions || [])];
 
 		if (currentUserReaction) {
@@ -746,9 +698,8 @@
 		}
 	}
 
-	// Start periodic reaction polling when chat is active
 	function startReactionPolling() {
-		if (reactionPollingInterval) return; // Already running
+		if (reactionPollingInterval) return;
 
 		reactionPollingInterval = setInterval(() => {
 			if (windowFocused && !document.hidden) {
@@ -757,7 +708,6 @@
 		}, REACTION_POLLING_INTERVAL_MS);
 	}
 
-	// Stop periodic reaction polling
 	function stopReactionPolling() {
 		if (reactionPollingInterval) {
 			clearInterval(reactionPollingInterval);
@@ -765,29 +715,15 @@
 		}
 	}
 
-	// Refresh only reactions without reloading messages - more efficient for real-time updates
 	async function refreshReactions() {
 		const token = $authStore.token;
 		if (!token || messages.length === 0) return;
 
 		try {
-			const messageIds = messages.map(m => m.id);
-			const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, messageIds);
-
-			const memberMapping: { [userId: string]: string } = {};
-			for (const member of data.chat.members) {
-				memberMapping[member.id] = member.name;
-			}
-
-			// Reaction polling runs every REACTION_POLLING_INTERVAL_MS whether
-			// or not anything actually changed. mergeMessagesWithPerMessageReactions
-			// always returns fresh message objects, so assigning it unconditionally
-			// replaced `messages` (a new array reference) on every tick - which
-			// retriggers the auto-scroll-to-bottom effect below even when no
-			// message or reaction actually changed, forcing the chat back to the
-			// bottom out of nowhere. Only replace the array when a reaction
-			// summary actually differs.
-			const mergedMessages = mergeMessagesWithPerMessageReactions(messages, reactionsByMessage, memberMapping);
+			const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, messages.map(m => m.id));
+			// Merging always returns new objects; only replace the array when something
+			// changed, so polling doesn't re-render (and re-scroll) the thread every tick.
+			const mergedMessages = mergeMessagesWithPerMessageReactions(messages, reactionsByMessage, memberNames);
 			if (messagesReactionsChanged(messages, mergedMessages)) {
 				messages = mergedMessages;
 			}
@@ -826,7 +762,7 @@
 			const response: PagedMessageResponse = await fetchMessagesPaginated(
 				token,
 				chatId,
-				50,
+				PAGE_SIZE,
 				nextCursor
 			);
 
@@ -838,17 +774,10 @@
 			nextCursor = response.nextCursor;
 			hasMoreMessages = response.hasMore;
 
-			// Clean up messages if we have too many
-			cleanupMessages();
-
 			setTimeout(() => {
 				if (!chatContent) return;
-				// markProgrammaticScroll() matters here: this restore lands
-				// back near the top by design, and without it the resulting
-				// 'scroll' event would reach handleScroll() and immediately
-				// re-trigger loadMoreMessages() again - pagination looping
-				// on our own scroll adjustment rather than anything the
-				// user did.
+				// Marked programmatic so the restored position (near the top) doesn't
+				// trigger another loadMoreMessages() from handleScroll().
 				const scrollDifference = chatContent.scrollHeight - prevScrollHeight;
 				markProgrammaticScroll();
 				chatContent.scrollTop = prevScrollTop + scrollDifference;
@@ -908,16 +837,13 @@
 				try {
 					const uploadedImages = await Promise.all(uploadPromises);
 					imageIds = uploadedImages.map(img => img.id);
-				} catch (uploadErr: any) {
+				} catch (uploadErr) {
 					console.error('Failed to upload images:', uploadErr);
 
-					// Check for specific error types
-					const errorMessage = uploadErr.message || '';
+					const errorMessage = uploadErr instanceof Error ? uploadErr.message : '';
 
 					if (errorMessage.includes('413') ||
-						errorMessage.includes('Failed to upload image: 413') ||
 						errorMessage.includes('NetworkError when attempting to fetch resource')) {
-						// 413 errors or network errors during upload are likely size-related
 						throw new Error('Image too large for server. Please use a smaller image (server has lower size limits than 1MB).', { cause: uploadErr });
 					} else {
 						throw new Error('Failed to upload images: ' + (errorMessage || 'Unknown error'), { cause: uploadErr });
@@ -925,27 +851,17 @@
 				}
 			}
 
-			// Create message content with reply and/or image references
-			let finalMessageContent = messageText;
-			if (replyToMessage) {
-				finalMessageContent = formatReplyMessage(replyToMessage.id, messageText, imageIds);
-			} else if (imageIds.length > 0) {
-				const imageReferences = imageIds.map(id => `image:${id}`).join('\n');
-				finalMessageContent = messageText ? `${messageText}\n${imageReferences}` : imageReferences;
-			}
-
-			await sendMessage(token, chatId, { message: finalMessageContent });
+			const content = formatMessageContent(messageText, imageIds, replyToMessage?.id);
+			await sendMessage(token, chatId, { message: content });
 
 			await markCurrentChatRead(token);
 
-			// Follow our own message down to the bottom.
 			isPinnedToBottom = true;
 			scrollToBottom();
-		} catch (err: any) {
+		} catch (err) {
 			console.error('Failed to send message:', err);
-			sendError = err.message || 'Failed to send message';
+			sendError = (err instanceof Error && err.message) || 'Failed to send message';
 
-			// Restore message and images on error
 			newMessage = messageText;
 			selectedImages = imagesToUpload;
 			replyingTo = replyToMessage;
@@ -955,7 +871,6 @@
 		} finally {
 			isSending = false;
 			isUploadingImages = false;
-			// Keep input focused for continuous typing
 			if (messageInputElement) {
 				messageInputElement.focus();
 			}
@@ -967,7 +882,6 @@
 		handleSendMessage();
 	}
 
-	// Image upload handlers
 	function handleImageFilesSelected(files: File[]) {
 		selectedImages = [...selectedImages, ...files];
 		if (!showImageUpload) {
@@ -990,7 +904,6 @@
 	}
 
 	function handlePaste(event: ClipboardEvent) {
-		// Only handle paste if we're in the chat area (not in other inputs outside chat)
 		const target = event.target as HTMLElement;
 		const isInChat = target.closest('.chat-page') !== null;
 		if (!isInChat) return;
@@ -998,7 +911,6 @@
 		const items = event.clipboardData?.items;
 		if (!items) return;
 
-		// Look for image items in the clipboard
 		const imageFiles: File[] = [];
 		for (let i = 0; i < items.length; i++) {
 			const item = items[i];
@@ -1184,7 +1096,7 @@
 	// The text as shown in the bubble - without the reply:/image: lines
 	// that reply and image messages carry.
 	function getCopyableText(content: string): string {
-		return hasReply(content) || hasImages(content) ? parseReplyMessage(content).text : content;
+		return hasReplyOrImages(content) ? parseMessageContent(content).text : content;
 	}
 
 	async function handleCopyMessage(message: Message) {
@@ -1311,7 +1223,6 @@
 		}
 	}
 
-	// Link confirmation functions
 	function handleLinkConfirmation(url: string) {
 		pendingUrl = url;
 		showLinkConfirmation = true;
@@ -1389,12 +1300,10 @@
 				messageInputElement?.focus();
 			}
 
-			// Handle arrow keys for message navigation (only when not typing in input)
 			if (document.activeElement === messageInputElement) {
 				return; // Don't handle arrow keys or 'r' while typing
 			}
 
-			// Check if any modal is open
 			const modal = document.querySelector('.modal-overlay');
 			if (modal) {
 				return; // Don't handle navigation shortcuts in modals
@@ -1436,7 +1345,6 @@
 
 {#if $authStore.user}
 	<div class="chat-page">
-		<!-- Header -->
 		<header class="chat-header">
 			<div class="header-left">
 				<button onclick={goBack} class="icon-button back-btn" title="Back" aria-label="Back to chats">
@@ -1490,7 +1398,6 @@
 					</button>
 				{/if}
 
-				<!-- Actions menu - available to all users -->
 				<DropdownMenu width="200px">
 					{#snippet trigger({ toggle })}
 						<button
@@ -1567,9 +1474,7 @@
 			</div>
 		</header>
 
-		<!-- Main Chat Area -->
 		<main class="chat-content" bind:this={chatContent}>
-			<!-- Jump to newest button -->
 			{#if showJumpToNewest}
 				<button
 					onclick={jumpToNewest}
@@ -1616,7 +1521,6 @@
 				</div>
 			{:else}
 				<div class="messages-container" bind:this={messagesContainer}>
-					<!-- Auto-loading indicator -->
 					{#if hasMoreMessages && isLoadingMore}
 						<div class="loading-more-container">
 							<LoadingSpinner size="sm" inline label="Loading older messages…" />
@@ -1679,8 +1583,7 @@
 										<div class="message-content">
 											{#if isDeleted}
 												<span class="deleted-text">This message was deleted</span>
-											{:else if hasImages(message.message) || hasReply(message.message)}
-												<!-- Message with images or replies - use ParsedMessage component -->
+											{:else if hasReplyOrImages(message.message)}
 												<ParsedMessage
 													content={message.message}
 													messages={messages}
@@ -1688,7 +1591,6 @@
 													onLinkClick={handleLinkConfirmation}
 												/>
 											{:else}
-												<!-- Regular text message -->
 												<span class="message-text"><LinkifiedText segments={linkifyResult.segments} onLinkClick={handleLinkConfirmation} /></span>
 
 												{#if linkifyResult.gifs && linkifyResult.gifs.length > 0}
@@ -1802,7 +1704,6 @@
 									{/if}
 								</div>
 
-								<!-- Message reactions -->
 								{#if !isDeleted}
 									<MessageReactions
 										{message}
@@ -1818,7 +1719,6 @@
 
 		</main>
 
-		<!-- Message Input -->
 		<footer class="message-input-area">
 			{#if sendError}
 				<div class="send-error alert alert-error">
@@ -1952,7 +1852,6 @@
 			</form>
 		</footer>
 
-		<!-- Invitation Modal -->
 		{#if showInviteModal && inviteCode}
 			<Modal title="Invite people" description={`Share this code so someone can join #${chatName}.`} onClose={closeInviteModal}>
 				<div class="invite-code-display">
@@ -1969,7 +1868,6 @@
 			<CommandHelp entries={commandHelp} onClose={() => commandHelp = null} />
 		{/if}
 
-		<!-- Delete Confirmation Modal -->
 		{#if showDeleteModal}
 			<Modal title={`Delete #${chatName}?`} onClose={() => showDeleteModal = false}>
 				<p class="modal-description">The chat and all of its messages will be permanently deleted for everyone. This can’t be undone.</p>
@@ -1992,7 +1890,6 @@
 			</Modal>
 		{/if}
 
-		<!-- Leave Confirmation Modal -->
 		{#if showLeaveModal}
 			<Modal title={`Leave #${chatName}?`} onClose={() => showLeaveModal = false}>
 				<p class="modal-description">You’ll stop receiving its messages, and you’ll need a new invitation to rejoin.</p>
@@ -2015,12 +1912,10 @@
 			</Modal>
 		{/if}
 
-		<!-- Invitation Error -->
 		{#if inviteError}
 			<Toast message={inviteError} onDismiss={() => inviteError = null} />
 		{/if}
 
-		<!-- Link Confirmation Modal -->
 		{#if showLinkConfirmation && pendingUrl}
 			<Modal title="Open external link?" onClose={closeLinkConfirmation}>
 				<div class="link-display">
@@ -2049,17 +1944,14 @@
 			</Modal>
 		{/if}
 
-		<!-- Chat Error (for delete operations) -->
 		{#if $chatStore.error}
 			<Toast message={$chatStore.error} onDismiss={() => chatStore.update(state => ({ ...state, error: null }))} />
 		{/if}
 
-		<!-- Link Open Error -->
 		{#if linkOpenError}
 			<Toast message={linkOpenError} onDismiss={() => linkOpenError = null} />
 		{/if}
 
-		<!-- Copy message feedback -->
 		{#if copyStatus}
 			<Toast message={copyStatus.message} variant={copyStatus.variant} onDismiss={() => copyStatus = null} />
 		{/if}
