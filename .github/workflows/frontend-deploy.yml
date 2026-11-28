@@ -66,25 +66,7 @@ jobs:
         with:
           ref: ${{ github.event.inputs.branch || github.ref }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build the application
-        run: npm run build
-        env:
-          PUBLIC_CHAT_API_URL: https://chat-be.lhamacorp.com
-          PUBLIC_AUTH_API_URL: https://auth.lhamacorp.com
-          PUBLIC_AUTH_UI_URL: https://login.lhamacorp.com
-          PUBLIC_MQTT_BROKER_URL: wss://mqtt.lhamacorp.com
-          PUBLIC_REALTIME_MODE: mqtt
-
+      # The Dockerfile installs dependencies and builds the app itself.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 

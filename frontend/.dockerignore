@@ -1,0 +1,7 @@
+# The image builds from source; keep local installs, build output and env files out of the context.
+node_modules
+build
+.svelte-kit
+release
+.env
+.env.*
