@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service;
 
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import com.lhamacorp.lhamachat.service.image.ImageProcessor;
 import org.junit.jupiter.api.Test;
@@ -94,5 +95,17 @@ class ImageProcessorTest {
         crc.update(typeBytes);
         crc.update(data);
         out.write(ByteBuffer.allocate(4).putInt((int) crc.getValue()).array());
+    }
+
+    @Test
+    void rejectsCorruptImageAsBadRequest() {
+        byte[] truncatedPng = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13};
+        assertThrows(BadRequestException.class, () -> processor.validateAndProcess(png(truncatedPng)));
+    }
+
+    @Test
+    void rejectsUnsupportedTypeAsBadRequest() {
+        MockMultipartFile text = new MockMultipartFile("file", "a.png", "image/png", "hello".getBytes(StandardCharsets.UTF_8));
+        assertThrows(BadRequestException.class, () -> processor.validateAndProcess(text));
     }
 }

@@ -17,8 +17,6 @@ public interface MessageRepository extends MongoRepository<Message, String> {
 
     List<Message> findByChatIdAndIdGreaterThanOrderByIdAsc(String chatId, String afterId, Pageable pageable);
 
-    List<Message> findByChatIdOrderByCreatedAtDesc(String chatId, Pageable pageable);
-
     List<Message> findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(String chatId, Instant before, Pageable pageable);
 
     List<Message> findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(String chatId, Instant after, Pageable pageable);

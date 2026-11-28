@@ -11,7 +11,9 @@ import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.message.MessageDecryptionService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
+import com.github.f4b6a3.ulid.UlidCreator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -21,6 +23,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -69,7 +72,7 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
-            when(messageRepository.findByChatIdOrderByCreatedAtDesc(chatId, pageable)).thenReturn(messages);
+            when(messageRepository.findByChatIdOrderByIdDesc(chatId, pageable)).thenReturn(messages);
             when(messageDecryptionService.getDecryptedMessage(message1, chatId)).thenReturn("decrypted1");
             when(messageDecryptionService.getDecryptedMessage(message2, chatId)).thenReturn("decrypted2");
 
@@ -184,12 +187,12 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
-            when(messageRepository.findByChatIdOrderByCreatedAtDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
+            when(messageRepository.findByChatIdOrderByIdDesc(eq(chatId), any(Pageable.class))).thenReturn(List.of());
 
             messageService.get(chatId, limit, null, null);
 
             // then
-            verify(messageRepository).findByChatIdOrderByCreatedAtDesc(eq(chatId), eq(PageRequest.of(0, 101))); // 100 + 1
+            verify(messageRepository).findByChatIdOrderByIdDesc(eq(chatId), eq(PageRequest.of(0, 101))); // 100 + 1
         }
     }
 
@@ -248,7 +251,7 @@ class MessageServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
             when(chatService.validateChatMembership(chatId, userId)).thenReturn(chat);
 
-            assertThrows(IllegalArgumentException.class, () ->
+            assertThrows(BadRequestException.class, () ->
                 messageService.get(chatId, 10, null, invalidCursor)
             );
         }
@@ -284,6 +287,125 @@ class MessageServiceTest {
             when(messageRepository.findById("msg-1")).thenReturn(Optional.of(ownMessageElsewhere));
 
             assertThrows(NotFoundException.class, () -> messageService.delete("my-chat", "msg-1"));
+            verify(messageRepository, never()).save(any(Message.class));
+        }
+    }
+
+    private static final String CHAT_ID = "chat-123";
+    private static final String USER_ID = "user-123";
+    private static final UserContext USER = new UserContext(USER_ID, "user123", emptyList());
+    private static final Chat CHAT = new Chat(CHAT_ID, "Test Chat", List.of(new Member(USER_ID, "user123")), USER_ID, Instant.now(), Instant.now(), Instant.now());
+
+    /** Messages with increasing ULID ids, oldest first, all sharing one createdAt. */
+    private List<Message> orderedMessages(int count) {
+        Instant sameMillisecond = Instant.parse("2024-01-01T10:00:00Z");
+        List<Message> messages = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            Message m = new Message(UlidCreator.getMonotonicUlid().toString(), CHAT_ID, USER_ID, "enc" + i, sameMillisecond);
+            messages.add(m);
+            when(messageDecryptionService.getDecryptedMessage(m, CHAT_ID)).thenReturn("m" + i);
+        }
+        return messages;
+    }
+
+    @Test
+    void testCursorsAreMessageIds() {
+        List<Message> asc = orderedMessages(3);
+        List<Message> desc = new ArrayList<>(asc).reversed();
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+            when(messageRepository.findByChatIdOrderByIdDesc(CHAT_ID, PageRequest.of(0, 11))).thenReturn(desc);
+
+            PagedMessageResponse result = messageService.get(CHAT_ID, 10, null, null);
+
+            assertEquals(asc.get(2).id(), result.prevCursor());
+            assertEquals(asc.get(0).id(), result.nextCursor());
+        }
+    }
+
+    @Test
+    void testBeforeIdCursorPagesById() {
+        List<Message> asc = orderedMessages(4);
+        String cursor = asc.get(3).id();
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+            when(messageRepository.findByChatIdAndIdLessThanOrderByIdDesc(CHAT_ID, cursor, PageRequest.of(0, 3)))
+                    .thenReturn(List.of(asc.get(2), asc.get(1), asc.get(0)));
+
+            PagedMessageResponse result = messageService.get(CHAT_ID, 2, cursor.toLowerCase(), null);
+
+            // Messages sharing a millisecond are still paged without gaps.
+            assertEquals(List.of("m2", "m1"), result.messages().stream().map(MessageResponse::message).toList());
+            assertTrue(result.hasMore());
+            assertEquals(asc.get(1).id(), result.nextCursor());
+            verify(messageRepository, never()).findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(any(), any(), any());
+        }
+    }
+
+    @Test
+    void testAfterCursorWithMoreThanLimitKeepsMessagesClosestToCursor() {
+        List<Message> asc = orderedMessages(4);
+        String cursor = UlidCreator.getMonotonicUlid().toString();
+        // The repository returns limit + 1 messages after the cursor, oldest first.
+        List<Message> afterCursor = new ArrayList<>(asc.subList(0, 3));
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+            when(messageRepository.findByChatIdAndIdGreaterThanOrderByIdAsc(CHAT_ID, cursor, PageRequest.of(0, 3)))
+                    .thenReturn(afterCursor);
+
+            PagedMessageResponse result = messageService.get(CHAT_ID, 2, null, cursor);
+
+            // The two oldest new messages, newest first; the third comes on the next poll.
+            assertEquals(List.of("m1", "m0"), result.messages().stream().map(MessageResponse::message).toList());
+            assertTrue(result.hasMore());
+            assertEquals(asc.get(1).id(), result.prevCursor());
+        }
+    }
+
+    @Test
+    void testTimestampAfterCursorFromOlderClientsKeepsMessagesClosestToCursor() {
+        List<Message> asc = orderedMessages(3);
+        Instant cursor = Instant.parse("2024-01-01T09:00:00Z");
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+            when(messageRepository.findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(CHAT_ID, cursor, PageRequest.of(0, 3)))
+                    .thenReturn(new ArrayList<>(asc));
+
+            PagedMessageResponse result = messageService.get(CHAT_ID, 2, null, cursor.toString());
+
+            assertEquals(List.of("m1", "m0"), result.messages().stream().map(MessageResponse::message).toList());
+            assertEquals(asc.get(1).id(), result.prevCursor());
+        }
+    }
+
+    @Test
+    void testRejectsLimitBelowOne() {
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+
+            assertThrows(BadRequestException.class, () -> messageService.get(CHAT_ID, 0, null, null));
+            assertThrows(BadRequestException.class, () -> messageService.get(CHAT_ID, -5, null, null));
+        }
+    }
+
+    @Test
+    void testSaveRejectsEmptyOrTooLongMessages() {
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenReturn(CHAT);
+
+            assertThrows(BadRequestException.class, () -> messageService.save(CHAT_ID, null));
+            assertThrows(BadRequestException.class, () -> messageService.save(CHAT_ID, "   "));
+            assertThrows(BadRequestException.class, () -> messageService.save(CHAT_ID, "x".repeat(10_001)));
             verify(messageRepository, never()).save(any(Message.class));
         }
     }

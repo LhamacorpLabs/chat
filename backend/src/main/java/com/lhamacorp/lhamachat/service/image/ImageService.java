@@ -11,7 +11,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.Objects;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
 import static java.time.Instant.now;
@@ -38,12 +37,16 @@ public class ImageService {
         Instant now = now();
 
         Map<String, String> metadata = Map.of(
-                "ContentType", Objects.requireNonNull(content.getContentType()),
-                "filename", Objects.requireNonNull(content.getOriginalFilename()),
+                "ContentType", orDefault(content.getContentType(), "application/octet-stream"),
+                "filename", orDefault(content.getOriginalFilename(), "image"),
                 "size", String.valueOf(content.getSize())
         );
 
         return repository.save(new Image(id.toString(), imageBase64, metadata, UserContextHolder.get().id(), now));
+    }
+
+    private static String orDefault(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
     }
 
 }

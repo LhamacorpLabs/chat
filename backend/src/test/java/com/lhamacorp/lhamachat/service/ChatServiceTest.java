@@ -370,4 +370,16 @@ class ChatServiceTest {
             verify(chatRepository, never()).save(any(Chat.class));
         }
     }
+
+    @Test
+    void testCreateRejectsMissingOrTooLongName() {
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(new UserContext("user-1", "user", emptyList()));
+
+            assertThrows(BadRequestException.class, () -> chatService.create(null));
+            assertThrows(BadRequestException.class, () -> chatService.create("  "));
+            assertThrows(BadRequestException.class, () -> chatService.create("x".repeat(101)));
+            verify(chatRepository, never()).save(any());
+        }
+    }
 }

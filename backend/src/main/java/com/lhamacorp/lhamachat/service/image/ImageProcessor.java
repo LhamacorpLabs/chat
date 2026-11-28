@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service.image;
 
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import org.apache.tika.Tika;
 import org.apache.tika.io.TikaInputStream;
@@ -42,7 +43,7 @@ public class ImageProcessor {
         try {
             sourceImage = ImageIO.read(file.getInputStream());
             if (sourceImage == null) {
-                throw new IllegalArgumentException("Invalid image data");
+                throw new BadRequestException("Invalid image data");
             }
 
             processedImage = scaleIfNeeded(sourceImage);
@@ -115,11 +116,11 @@ public class ImageProcessor {
              TikaInputStream tis = TikaInputStream.get(is)) {
             String detectedType = tika.detect(tis);
             if (!ALLOWED_TYPES.contains(detectedType)) {
-                throw new IllegalArgumentException("Unsupported file type: " + detectedType);
+                throw new BadRequestException("Unsupported file type: " + detectedType);
             }
             return detectedType;
         } catch (IOException e) {
-            throw new IllegalArgumentException("Could not verify file type", e);
+            throw new BadRequestException("Could not verify file type", e);
         }
     }
 
@@ -128,7 +129,7 @@ public class ImageProcessor {
              ImageInputStream iis = ImageIO.createImageInputStream(is)) {
             Iterator<ImageReader> readers = iis == null ? null : ImageIO.getImageReaders(iis);
             if (readers == null || !readers.hasNext()) {
-                throw new IllegalArgumentException("Invalid image data");
+                throw new BadRequestException("Invalid image data");
             }
 
             ImageReader reader = readers.next();
@@ -137,7 +138,7 @@ public class ImageProcessor {
                 long width = reader.getWidth(0);
                 long height = reader.getHeight(0);
                 if (width <= 0 || height <= 0) {
-                    throw new IllegalArgumentException("Invalid image data");
+                    throw new BadRequestException("Invalid image data");
                 }
                 if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
                     throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
@@ -146,7 +147,7 @@ public class ImageProcessor {
                 reader.dispose();
             }
         } catch (IOException e) {
-            throw new IllegalArgumentException("Could not read image dimensions", e);
+            throw new BadRequestException("Could not read image dimensions", e);
         }
     }
 }
