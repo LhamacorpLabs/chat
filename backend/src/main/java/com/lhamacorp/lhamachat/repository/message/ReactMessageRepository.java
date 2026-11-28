@@ -12,6 +12,8 @@ public interface ReactMessageRepository extends MongoRepository<ReactMessage, St
 
     void deleteByMessageIdAndUserId(String messageId, String userId);
 
+    void deleteByChatId(String chatId);
+
     List<ReactMessage> findAllByChatIdAndMessageId(String chatId, String messageId);
 
     List<ReactMessage> findAllByChatId(String chatId);

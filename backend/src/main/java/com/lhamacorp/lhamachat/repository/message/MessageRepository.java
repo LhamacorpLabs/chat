@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 
 @Repository
 public interface MessageRepository extends MongoRepository<Message, String> {
@@ -20,6 +21,8 @@ public interface MessageRepository extends MongoRepository<Message, String> {
     List<Message> findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(String chatId, Instant before, Pageable pageable);
 
     List<Message> findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(String chatId, Instant after, Pageable pageable);
+
+    Stream<Message> streamByChatId(String chatId);
 
     void deleteByChatId(String chatId);
 

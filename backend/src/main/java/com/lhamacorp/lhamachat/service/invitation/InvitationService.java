@@ -6,7 +6,6 @@ import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
-import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
@@ -18,7 +17,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.List;
 
 import static com.lhamacorp.lhamachat.domain.invitation.InvitationStatus.ACTIVE;
@@ -104,33 +102,17 @@ public class InvitationService {
             throw new BadRequestException("You are already a member of this chat");
         }
 
-        List<Member> updatedMembers = new ArrayList<>(chat.members());
-        updatedMembers.add(currentMember);
+        invitationRepository.claim(code, currentMember.id())
+                .orElseThrow(() -> new BadRequestException("Invitation code has already been used"));
 
-        Chat updatedChat = new Chat(
-                chat.id(),
-                chat.name(),
-                updatedMembers,
-                chat.createdBy(),
-                chat.createdAt(),
-                now(),
-                chat.lastMessageAt()
-        );
+        return chatRepository.addMember(chat.id(), currentMember, now())
+                .orElseThrow(() -> chatRepository.existsById(chat.id())
+                        ? new BadRequestException("You are already a member of this chat")
+                        : new NotFoundException("Chat no longer exists"));
+    }
 
-        Invitation usedInvitation = new Invitation(
-                invitation.id(),
-                invitation.code(),
-                invitation.chatId(),
-                invitation.createdBy(),
-                invitation.createdAt(),
-                InvitationStatus.USED,
-                currentMember.id()
-        );
-
-        chatRepository.save(updatedChat);
-        invitationRepository.save(usedInvitation);
-
-        return updatedChat;
+    public void deleteForChat(String chatId) {
+        invitationRepository.deleteByChatId(chatId);
     }
 
     private String generateUniqueCode() {
