@@ -13,7 +13,6 @@ import static org.springframework.http.HttpStatus.CREATED;
 
 @RestController
 @RequestMapping("api/chats")
-@CrossOrigin
 public class InvitationController {
 
     private final ChatService service;

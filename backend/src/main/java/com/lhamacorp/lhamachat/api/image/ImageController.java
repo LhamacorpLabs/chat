@@ -13,7 +13,6 @@ import static org.springframework.http.ResponseEntity.status;
 
 @RestController
 @RequestMapping("api/images")
-@CrossOrigin
 public class ImageController {
 
     private final ImageService service;

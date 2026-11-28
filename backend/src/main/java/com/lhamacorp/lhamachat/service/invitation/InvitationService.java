@@ -9,7 +9,6 @@ import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
-import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.invitation.InvitationRepository;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -39,23 +38,15 @@ public class InvitationService {
     private static final int CODE_LENGTH = 8;
     private static final String EVERY_DAY = "0 0 0 * * *";
 
-    public InvitationResponse generateInvitation(String chatId) {
-        String currentUserId = UserContextHolder.get().id();
-
-        Chat chat = chatRepository.findById(chatId)
-                .orElseThrow(() -> new NotFoundException("Chat not found"));
-
-        if (!chat.createdBy().equals(currentUserId)) {
-            throw new UnauthorizedException("Only chat owners can generate invitation codes");
-        }
-
+    // Callers check chat ownership (ChatService.validateChatOwnership).
+    public InvitationResponse generateInvitation(Chat chat) {
         String code = generateUniqueCode();
 
         Invitation invitation = new Invitation(
                 UlidCreator.getUlid().toString(),
                 code,
-                chatId,
-                currentUserId,
+                chat.id(),
+                UserContextHolder.get().id(),
                 now(),
                 ACTIVE,
                 null
@@ -66,20 +57,8 @@ public class InvitationService {
         return mapToResponse(saved, chat.name());
     }
 
-    public List<InvitationResponse> listActiveInvitations(String chatId) {
-        String currentUserId = UserContextHolder.get().id();
-
-        Chat chat = chatRepository.findById(chatId)
-                .orElseThrow(() -> new NotFoundException("Chat not found"));
-
-        if (!chat.createdBy().equals(currentUserId)) {
-            throw new UnauthorizedException("Only chat owners can view invitation codes");
-        }
-
-        List<Invitation> activeInvitations = invitationRepository
-                .findByChatIdAndStatus(chatId, ACTIVE);
-
-        return activeInvitations.stream()
+    public List<InvitationResponse> listActiveInvitations(Chat chat) {
+        return invitationRepository.findByChatIdAndStatus(chat.id(), ACTIVE).stream()
                 .map(invitation -> mapToResponse(invitation, chat.name()))
                 .toList();
     }

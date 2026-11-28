@@ -162,13 +162,13 @@ class ChatServiceTest {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
-            when(invitationService.generateInvitation(chatId)).thenReturn(expectedResponse);
+            when(invitationService.generateInvitation(chat)).thenReturn(expectedResponse);
 
             InvitationResponse result = chatService.generateInvitation(chatId);
 
             // then
             assertEquals(expectedResponse, result);
-            verify(invitationService).generateInvitation(chatId);
+            verify(invitationService).generateInvitation(chat);
         }
     }
 
@@ -457,5 +457,21 @@ class ChatServiceTest {
         verifyNoInteractions(reactRepository, favoriteRepository, imageRepository, encryptionService, invitationService);
         verify(messageRepository, never()).deleteByChatId(any());
         verify(chatRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void testNonOwnerCannotCreateOrListInvitations() {
+        String chatId = "chat-123";
+        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null);
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(new UserContext("member-1", "member", emptyList()));
+            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
+
+            assertThrows(ForbiddenException.class, () -> chatService.generateInvitation(chatId));
+            assertThrows(ForbiddenException.class, () -> chatService.listInvitations(chatId));
+        }
+
+        verifyNoInteractions(invitationService);
     }
 }

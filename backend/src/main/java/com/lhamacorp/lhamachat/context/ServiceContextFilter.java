@@ -23,11 +23,6 @@ public class ServiceContextFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        if (isOptionsRequest(request)) {
-            handleOptionsRequest(response);
-            return;
-        }
-
         if (shouldSkipAuthentication(request)) {
             filterChain.doFilter(request, response);
             return;
@@ -51,19 +46,11 @@ public class ServiceContextFilter extends OncePerRequestFilter {
         }
     }
 
-    private boolean isOptionsRequest(HttpServletRequest request) {
-        return "OPTIONS".equalsIgnoreCase(request.getMethod());
-    }
-
-    private void handleOptionsRequest(HttpServletResponse response) {
-        response.setStatus(HttpServletResponse.SC_OK);
-        response.setHeader("Access-Control-Allow-Origin", "*");
-        response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-        response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-        response.setHeader("Access-Control-Max-Age", "3600");
-    }
-
+    // CORS preflights carry no token; CorsConfig answers them.
     private boolean shouldSkipAuthentication(HttpServletRequest request) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
         String path = request.getRequestURI();
         return path.equals("/actuator") || path.startsWith("/actuator/") || path.startsWith("/api/mqtt/");
     }

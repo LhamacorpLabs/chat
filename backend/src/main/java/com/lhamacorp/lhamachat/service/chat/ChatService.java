@@ -87,10 +87,6 @@ public class ChatService {
         return repository.save(toSave);
     }
 
-    public Chat getMetadata(String id) {
-        return get(id);
-    }
-
     public void updateLastMessage(String id, Instant date) {
         repository.updateLastMessageAt(id, date);
     }
@@ -117,13 +113,11 @@ public class ChatService {
     }
 
     public InvitationResponse generateInvitation(String chatId) {
-        validateChatOwnership(chatId, UserContextHolder.get().id());
-        return invitationService.generateInvitation(chatId);
+        return invitationService.generateInvitation(validateChatOwnership(chatId, UserContextHolder.get().id()));
     }
 
     public List<InvitationResponse> listInvitations(String chatId) {
-        validateChatOwnership(chatId, UserContextHolder.get().id());
-        return invitationService.listActiveInvitations(chatId);
+        return invitationService.listActiveInvitations(validateChatOwnership(chatId, UserContextHolder.get().id()));
     }
 
     public Chat redeemInvitation(String code) {

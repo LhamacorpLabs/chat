@@ -9,7 +9,6 @@ import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
-import com.lhamacorp.lhamachat.exception.UnauthorizedException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.invitation.InvitationRepository;
 import com.lhamacorp.lhamachat.service.invitation.InvitationService;
@@ -58,7 +57,6 @@ class InvitationServiceTest {
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
 
-            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(invitationRepository.existsByCode(any())).thenReturn(false);
             when(invitationRepository.save(any(Invitation.class))).thenAnswer(invocation -> {
                 Invitation invitation = invocation.getArgument(0);
@@ -73,55 +71,13 @@ class InvitationServiceTest {
                 );
             });
 
-            InvitationResponse result = invitationService.generateInvitation(chatId);
+            InvitationResponse result = invitationService.generateInvitation(chat);
 
             // then
             assertNotNull(result);
             assertEquals(generatedCode, result.code());
             assertEquals(chatId, result.chatId());
             assertEquals(chatName, result.chatName());
-        }
-    }
-
-    @Test
-    void testGenerateInvitationThrowsNotFoundWhenChatDoesNotExist() {
-        // given
-        String chatId = "nonexistent-chat";
-        String userId = "user-123";
-        UserContext userContext = new UserContext(userId, "user123", emptyList());
-
-        // when & then
-        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
-            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
-
-            when(chatRepository.findById(chatId)).thenReturn(Optional.empty());
-
-            assertThrows(NotFoundException.class, () -> {
-                invitationService.generateInvitation(chatId);
-            });
-        }
-    }
-
-    @Test
-    void testGenerateInvitationThrowsUnauthorizedWhenNotOwner() {
-        // given
-        String chatId = "chat-123";
-        String userId = "user-123";
-        String ownerId = "owner-456";
-        String chatName = "Test Chat";
-
-        Chat chat = new Chat(chatId, chatName, List.of(new Member(ownerId, "Owner")), ownerId, now(), now(), null);
-        UserContext userContext = new UserContext(userId, "user123", emptyList());
-
-        // when & then
-        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
-            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
-
-            when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
-
-            assertThrows(UnauthorizedException.class, () -> {
-                invitationService.generateInvitation(chatId);
-            });
         }
     }
 

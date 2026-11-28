@@ -15,6 +15,8 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 @Configuration
 public class MongoConfig {
 
+    public static final String DATABASE = "chat-server";
+
     private record MongoSecret(String connection) {
     }
 
@@ -37,7 +39,7 @@ public class MongoConfig {
 
     @Bean
     public MongoTemplate mongoTemplate(MongoClient mongoClient) {
-        return new MongoTemplate(mongoClient, "chat-server");
+        return new MongoTemplate(mongoClient, DATABASE);
     }
 
 }

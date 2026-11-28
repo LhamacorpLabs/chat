@@ -14,7 +14,6 @@ import static org.springframework.http.HttpStatus.CREATED;
 
 @RestController
 @RequestMapping("api/chats")
-@CrossOrigin
 public class ChatController {
 
     private final ChatService service;
@@ -40,7 +39,7 @@ public class ChatController {
 
     @GetMapping("{id}/metadata")
     public ResponseEntity<ChatMetadataResponse> getMetadata(@PathVariable String id) {
-        Chat chat = service.getMetadata(id);
+        Chat chat = service.get(id);
         return ResponseEntity.ok(new ChatMetadataResponse(chat.id(), chat.lastMessageAt()));
     }
 
