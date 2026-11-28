@@ -33,6 +33,7 @@ public class ChatService {
     }
 
     private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
+    private static final int MAX_NAME_LENGTH = 100;
 
     public List<Chat> get() {
         UserContext currentUser = UserContextHolder.get();
@@ -44,6 +45,13 @@ public class ChatService {
     }
 
     public Chat create(String name) {
+        if (name == null || name.isBlank()) {
+            throw new BadRequestException("Chat name must not be empty");
+        }
+        if (name.length() > MAX_NAME_LENGTH) {
+            throw new BadRequestException("Chat name must be at most " + MAX_NAME_LENGTH + " characters");
+        }
+
         Ulid id = getUlid();
         Instant now = now();
         UserContext owner = UserContextHolder.get();

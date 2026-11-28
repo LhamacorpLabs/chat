@@ -8,6 +8,7 @@ import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
 import com.lhamacorp.lhamachat.service.message.ReactMessageService;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -104,5 +105,15 @@ class ReactMessageServiceTest {
         }
 
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void testReactRejectsUnknownType() {
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+            assertThrows(BadRequestException.class, () -> reactMessageService.react(CHAT_ID, "msg-1", "WOW"));
+        }
+
+        verifyNoInteractions(messageService, repository);
     }
 }
