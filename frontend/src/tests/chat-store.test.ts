@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
+import type { Chat } from '$lib/types/chat';
 
 vi.mock('$app/env/public', () => ({
 	PUBLIC_CHAT_API_URL: 'http://localhost:8080'
@@ -17,7 +18,7 @@ vi.mock('$lib/api/chat', () => ({
 	leaveChat: (...args: any[]) => mockLeaveChat(...args)
 }));
 
-import { chatStore, fetchChats, createChat, deleteChat, leaveChat, clearChats } from '$lib/stores/chat';
+import { chatStore, fetchChats, createChat, deleteChat, leaveChat, clearChats, applyRefreshedChats, chatListVersion } from '$lib/stores/chat';
 
 beforeEach(() => {
 	clearChats();
@@ -191,5 +192,42 @@ describe('Chat Store - Leave Chat', () => {
 		expect(result).toBe(false);
 		expect(get(chatStore).chats).toHaveLength(1);
 		expect(get(chatStore).error).toBe('Failed to leave chat: 500');
+	});
+});
+
+describe('Chat Store - Background refresh', () => {
+	const chat = (id: string, members: string[] = ['u1']): Chat => ({
+		id, name: id, members: members.map(m => ({ id: m, name: m })), createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null
+	});
+
+	it('applies new chats and member changes', () => {
+		applyRefreshedChats([chat('c1'), chat('c2', ['u1', 'u2'])], chatListVersion());
+
+		expect(get(chatStore).chats.map(c => c.id)).toEqual(['c1', 'c2']);
+		expect(get(chatStore).chats[1].members).toHaveLength(2);
+	});
+
+	it('does not notify subscribers when nothing changed', () => {
+		applyRefreshedChats([chat('c1')], chatListVersion());
+		const listener = vi.fn();
+		const unsubscribe = chatStore.subscribe(listener);
+		listener.mockClear();
+
+		applyRefreshedChats([chat('c1')], chatListVersion());
+
+		expect(listener).not.toHaveBeenCalled();
+		unsubscribe();
+	});
+
+	it('ignores a refresh that started before this window deleted a chat', async () => {
+		mockFetchChats.mockResolvedValue([chat('c1'), chat('c2')]);
+		await fetchChats('token');
+		const versionAtStart = chatListVersion();
+
+		mockDeleteChat.mockResolvedValue(undefined);
+		await deleteChat('token', 'c2');
+		applyRefreshedChats([chat('c1'), chat('c2')], versionAtStart);
+
+		expect(get(chatStore).chats.map(c => c.id)).toEqual(['c1']);
 	});
 });

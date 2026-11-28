@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import type { Chat, CreateChatRequest } from '../types/chat';
 import { fetchChats as apiFetchChats, createChat as apiCreateChat, deleteChat as apiDeleteChat, leaveChat as apiLeaveChat } from '../api/chat';
 
@@ -21,6 +21,21 @@ const initialState: ChatState = {
 // Main chat store
 export const chatStore = writable<ChatState>(initialState);
 
+// Bumped by every change this window makes to the list, so a background refresh that
+// started before the change can't put back a chat that was just deleted or left.
+let listVersion = 0;
+
+export function chatListVersion() {
+	return listVersion;
+}
+
+// Applies a background refresh, unless the list changed meanwhile or nothing differs.
+export function applyRefreshedChats(chats: Chat[], versionAtStart: number) {
+	if (versionAtStart !== listVersion) return;
+	if (JSON.stringify(get(chatStore).chats) === JSON.stringify(chats)) return;
+	chatStore.update(state => ({ ...state, chats }));
+}
+
 // Fetch chats from API
 export async function fetchChats(token: string, silent: boolean = false) {
 	// Only show loading state if not silent
@@ -30,6 +45,7 @@ export async function fetchChats(token: string, silent: boolean = false) {
 
 	try {
 		const chats = await apiFetchChats(token);
+		listVersion++;
 		chatStore.update(state => ({
 			...state,
 			chats,
@@ -58,6 +74,7 @@ export async function createChat(token: string, chatData: CreateChatRequest) {
 
 	try {
 		const newChat = await apiCreateChat(token, chatData);
+		listVersion++;
 		chatStore.update(state => ({
 			...state,
 			chats: [...state.chats, newChat],
@@ -82,6 +99,7 @@ export async function deleteChat(token: string, chatId: string) {
 
 	try {
 		await apiDeleteChat(token, chatId);
+		listVersion++;
 		chatStore.update(state => ({
 			...state,
 			chats: state.chats.filter(chat => chat.id !== chatId),
@@ -105,6 +123,7 @@ export async function deleteChat(token: string, chatId: string) {
 export async function leaveChat(token: string, chatId: string, userId: string) {
 	try {
 		await apiLeaveChat(token, chatId, userId);
+		listVersion++;
 		chatStore.update(state => ({
 			...state,
 			chats: state.chats.filter(chat => chat.id !== chatId),
@@ -120,5 +139,6 @@ export async function leaveChat(token: string, chatId: string, userId: string) {
 
 // Clear chat store
 export function clearChats() {
+	listVersion++;
 	chatStore.set(initialState);
 }

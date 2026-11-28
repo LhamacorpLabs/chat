@@ -7,7 +7,7 @@
 	import { chatStore, deleteChat, leaveChat } from '$lib/stores/chat';
 	import { mqttService } from '$lib/stores/mqtt';
 	import { TYPING_TTL_MS, activeTypers, pruneTypers, shouldSendTyping, type TypingExpiries } from '$lib/typing';
-	import { fetchMessagesPaginated, sendMessage, createInvitation, fetchChats as apiFetchChats, deleteMessage, uploadImage, toggleMessageFavorite, fetchFavoriteMessages, reactToMessage, fetchMultipleMessageReactions } from '$lib/api/chat';
+	import { fetchMessagesPaginated, sendMessage, createInvitation, fetchChatMetadata, deleteMessage, uploadImage, toggleMessageFavorite, fetchFavoriteMessages, reactToMessage, fetchMultipleMessageReactions } from '$lib/api/chat';
 	import type { Message, Chat, PagedMessageResponse } from '$lib/types/chat';
 	import ImageUpload from '$lib/components/ImageUpload.svelte';
 	import ParsedMessage from '$lib/components/ParsedMessage.svelte';
@@ -37,7 +37,6 @@
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import { formatTime, formatFullDateTime, formatDayLabel, isSameDay } from '$lib/utils/time';
-	import { PUBLIC_REALTIME_MODE } from '$app/env/public';
 	import { mergeMessagesWithPerMessageReactions, messagesReactionsChanged, getUserReactionForMessage } from '$lib/utils/reactionUtils';
 	import type { ReactionSummary, ReactionType } from '$lib/types/chat';
 	import Modal from '$lib/components/ui/Modal.svelte';
@@ -48,7 +47,6 @@
 	import Toast from '$lib/components/ui/Toast.svelte';
 
 	// Realtime mode: 'mqtt' or 'polling'
-	const realtimeMode = PUBLIC_REALTIME_MODE || 'mqtt';
 
 	interface PageData {
 		chatId: string;
@@ -105,8 +103,6 @@
 	let typingPruneTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastTypingSentAt = 0;
 	const typingNames = $derived(Object.keys(typingExpiries));
-	let pollingInterval: ReturnType<typeof setInterval> | null = null;
-	const POLLING_INTERVAL_MS = 1000;
 	let reactionPollingInterval: ReturnType<typeof setInterval> | null = null;
 	const REACTION_POLLING_INTERVAL_MS = 10000; // Poll reactions every 10 seconds
 	const ACTION_MENU_MIN_SPACE_PX = 220; // Room the "More" menu needs below its button
@@ -119,7 +115,6 @@
 	let hasUnreadMessages = $state(false);
 
 	let nextCursor = $state<string | null>(null);
-	let prevCursor = $state<string | null>(null);
 	let hasMoreMessages = $state(false);
 	let isLoadingMore = $state(false);
 
@@ -227,21 +222,12 @@
 				loadFavoriteMessages();
 				startReactionPolling(); // Start polling reactions on initial load
 
-				// Use MQTT or polling based on realtime mode
-				if (realtimeMode === 'mqtt') {
-					connectMqtt();
-				} else {
-					startPolling();
-				}
+				connectMqtt();
 			});
 		}
 
 		return () => {
-			if (realtimeMode === 'mqtt') {
-				disconnectMqtt();
-			} else {
-				stopPolling();
-			}
+			disconnectMqtt();
 		};
 	});
 
@@ -394,20 +380,10 @@
 			const token = $authStore.token;
 			if (!token) return;
 
-			if (realtimeMode === 'mqtt') {
-				mqttService.ensureConnected();
-				await refreshLatestMessages();
-			}
+			mqttService.ensureConnected();
+			await refreshLatestMessages();
 
-			try {
-				const chats = await apiFetchChats(token);
-				const updatedChat = chats.find(c => c.id === chatId);
-				if (updatedChat && updatedChat.lastMessageAt) {
-					chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-				}
-			} catch (error) {
-				console.warn('Failed to fetch updated chat info for notifications on focus:', error);
-			}
+			await markCurrentChatRead(token);
 		}
 
 		function handleBlur() {
@@ -423,20 +399,10 @@
 				const token = $authStore.token;
 				if (!token) return;
 
-				if (realtimeMode === 'mqtt') {
-					mqttService.ensureConnected();
-					await refreshLatestMessages();
-				}
+				mqttService.ensureConnected();
+				await refreshLatestMessages();
 
-				try {
-					const chats = await apiFetchChats(token);
-					const updatedChat = chats.find(c => c.id === chatId);
-					if (updatedChat && updatedChat.lastMessageAt) {
-						chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-					}
-				} catch (error) {
-					console.warn('Failed to fetch updated chat info for notifications on visibility change:', error);
-				}
+				await markCurrentChatRead(token);
 			} else {
 				stopReactionPolling(); // Stop polling when page becomes hidden
 			}
@@ -524,63 +490,20 @@
 	function announceTyping() {
 		const username = $authStore.user?.username;
 		const now = Date.now();
-		if (!username || realtimeMode !== 'mqtt' || !shouldSendTyping(lastTypingSentAt, now)) return;
+		if (!username || !shouldSendTyping(lastTypingSentAt, now)) return;
 		lastTypingSentAt = now;
 		mqttService.publishTyping(chatId, username);
 	}
 
-	// Polling functions for REST mode
-	function startPolling() {
-		if (pollingInterval) return;
-
-		pollingInterval = setInterval(pollForNewMessages, POLLING_INTERVAL_MS);
-	}
-
-	function stopPolling() {
-		if (pollingInterval) {
-			clearInterval(pollingInterval);
-			pollingInterval = null;
-		}
-	}
-
-	async function pollForNewMessages() {
-		const token = $authStore.token;
-		if (!token || !prevCursor) return;
-
+	// Marks this chat read up to its latest message, so it doesn't show as unread.
+	async function markCurrentChatRead(token: string) {
 		try {
-			const response: PagedMessageResponse = await fetchMessagesPaginated(
-				token,
-				chatId,
-				50,
-				undefined, // no 'before' cursor
-				prevCursor // 'after' cursor - get messages after this timestamp
-			);
-
-			if (response.messages.length > 0) {
-				// Messages come in desc order, reverse to get chronological
-				const newMessages = response.messages.reverse();
-
-				// Filter out any messages we already have
-				const existingIds = new Set(messages.map(m => m.id));
-				const trulyNewMessages = newMessages.filter(m => !existingIds.has(m.id));
-
-				if (trulyNewMessages.length > 0) {
-					// Process each new message similar to the realtime handler
-					for (const msg of trulyNewMessages) {
-						handleNewMessage(msg);
-					}
-
-					// Update cursor to the newest message
-					prevCursor = response.prevCursor;
-				}
+			const { lastMessageAt } = await fetchChatMetadata(token, chatId);
+			if (lastMessageAt) {
+				chatNotifications.markChatAsRead(chatId, lastMessageAt);
 			}
 		} catch (error) {
-			const errMsg = error instanceof Error ? error.message : '';
-			if (errMsg.includes('401') || errMsg.includes('403')) {
-				stopPolling();
-				return;
-			}
-			console.error('Failed to poll for new messages:', error);
+			console.warn('Failed to fetch chat metadata for read status:', error);
 		}
 	}
 
@@ -638,14 +561,7 @@
 
 		const token = $authStore.token;
 		if (!token) return;
-		apiFetchChats(token).then(chats => {
-			const updatedChat = chats.find(c => c.id === chatId);
-			if (updatedChat && updatedChat.lastMessageAt) {
-				chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-			}
-		}).catch(error => {
-			console.warn('Failed to fetch updated chat info for notifications:', error);
-		});
+		void markCurrentChatRead(token);
 	}
 
 	async function loadMessages() {
@@ -679,7 +595,6 @@
 
 			messages = messagesWithReactions;
 			nextCursor = messagesResponse.nextCursor;
-			prevCursor = messagesResponse.prevCursor;
 			hasMoreMessages = messagesResponse.hasMore;
 
 			const lastKnownTimestamp = chatNotifications.getLastKnownTimestamp(chatId);
@@ -695,15 +610,7 @@
 				}
 			}, RENDER_SETTLE_DELAY_MS);
 
-			try {
-				const chats = await apiFetchChats(token);
-				const updatedChat = chats.find(c => c.id === chatId);
-				if (updatedChat && updatedChat.lastMessageAt) {
-					chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-				}
-			} catch (error) {
-				console.warn('Failed to fetch updated chat info for notifications on load:', error);
-			}
+			await markCurrentChatRead(token);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to load messages';
 		} finally {
@@ -740,7 +647,6 @@
 				const shouldFollow = wasAtBottom();
 
 				messages = [...messages, ...newMessages];
-				prevCursor = messagesResponse.prevCursor;
 				cleanupMessages();
 
 				if (shouldFollow) {
@@ -1016,15 +922,7 @@
 
 			await sendMessage(token, chatId, { message: finalMessageContent });
 
-			try {
-				const chats = await apiFetchChats(token);
-				const updatedChat = chats.find(c => c.id === chatId);
-				if (updatedChat && updatedChat.lastMessageAt) {
-					chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-				}
-			} catch (error) {
-				console.warn('Failed to fetch updated chat info for notifications after sending:', error);
-			}
+			await markCurrentChatRead(token);
 
 			// Follow our own message down to the bottom.
 			isPinnedToBottom = true;
@@ -1370,15 +1268,7 @@
 
 		const token = $authStore.token;
 		if (token) {
-			try {
-				const chats = await apiFetchChats(token);
-				const updatedChat = chats.find(c => c.id === chatId);
-				if (updatedChat && updatedChat.lastMessageAt) {
-					chatNotifications.markChatAsRead(chatId, updatedChat.lastMessageAt);
-				}
-			} catch (error) {
-				console.warn('Failed to fetch updated chat info for notifications on jump to newest:', error);
-			}
+			await markCurrentChatRead(token);
 		}
 	}
 

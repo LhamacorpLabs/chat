@@ -192,12 +192,6 @@ export async function reactToMessage(token: string, chatId: string, messageId: s
 	});
 }
 
-export async function fetchMessageReactions(token: string, chatId: string, messageId: string): Promise<MessageReaction[]> {
-	return apiFetch<MessageReaction[]>(token, `${CHAT_API_URL}/${chatId}/messages/${messageId}/reacts`, {
-		errorMessage: 'Failed to fetch message reactions'
-	});
-}
-
 /**
  * Reactions for a set of loaded messages, in one request. Message ids are
  * ULIDs, which sort by creation time, so asking for everything from the oldest
@@ -220,11 +214,6 @@ export async function fetchMultipleMessageReactions(token: string, chatId: strin
 			{ errorMessage: 'Failed to fetch chat reactions' }
 		);
 	} catch (error) {
-		// A server without the bulk endpoint answers 404: fall back to one
-		// request per message until it is deployed.
-		if (error instanceof Error && error.message.endsWith(': 404')) {
-			return fetchReactionsPerMessage(token, chatId, messageIds);
-		}
 		// Reactions are secondary: never let them fail loading the messages.
 		console.warn('Failed to fetch chat reactions:', error);
 		return reactionMap;
@@ -232,24 +221,6 @@ export async function fetchMultipleMessageReactions(token: string, chatId: strin
 
 	for (const reaction of reactions) {
 		reactionMap[reaction.messageId]?.push(reaction);
-	}
-
-	return reactionMap;
-}
-
-async function fetchReactionsPerMessage(token: string, chatId: string, messageIds: string[]): Promise<{ [messageId: string]: MessageReaction[] }> {
-	const results = await Promise.all(messageIds.map(async (messageId) => {
-		try {
-			return { messageId, reactions: await fetchMessageReactions(token, chatId, messageId) };
-		} catch (error) {
-			console.warn(`Failed to fetch reactions for message ${messageId}:`, error);
-			return { messageId, reactions: [] };
-		}
-	}));
-
-	const reactionMap: { [messageId: string]: MessageReaction[] } = {};
-	for (const result of results) {
-		reactionMap[result.messageId] = result.reactions;
 	}
 
 	return reactionMap;
@@ -296,14 +267,39 @@ export async function uploadImage(token: string, file: File): Promise<ImageAttac
 	});
 }
 
+// Image content never changes for an id, so loaded images are kept (most recently
+// used first out of the cache) instead of being downloaded again on every render.
+const IMAGE_CACHE_SIZE = 50;
+const imageCache = new Map<string, Promise<ImageAttachment>>();
+
 /**
  * Get an image by ID
  * @param token Bearer token for authentication
  * @param imageId ID of the image to retrieve
  * @returns Image attachment data with base64 content
  */
-export async function getImage(token: string, imageId: string): Promise<ImageAttachment> {
-	return apiFetch<ImageAttachment>(token, `${IMAGE_API_URL}/${imageId}`, {
+export function getImage(token: string, imageId: string): Promise<ImageAttachment> {
+	const cached = imageCache.get(imageId);
+	if (cached) {
+		imageCache.delete(imageId);
+		imageCache.set(imageId, cached);
+		return cached;
+	}
+
+	const request = apiFetch<ImageAttachment>(token, `${IMAGE_API_URL}/${imageId}`, {
 		errorMessage: 'Failed to get image'
+	}).catch(error => {
+		imageCache.delete(imageId);
+		throw error;
 	});
+
+	imageCache.set(imageId, request);
+	if (imageCache.size > IMAGE_CACHE_SIZE) {
+		imageCache.delete(imageCache.keys().next().value!);
+	}
+	return request;
+}
+
+export function clearImageCache() {
+	imageCache.clear();
 }

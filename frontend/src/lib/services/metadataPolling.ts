@@ -1,114 +1,65 @@
 import { get } from 'svelte/store';
-import { fetchChatMetadata } from '../api/chat.js';
+import { fetchChats } from '../api/chat.js';
+import { applyRefreshedChats, chatListVersion } from '../stores/chat.js';
 import { chatNotifications } from '../stores/chatNotifications.js';
 import { authStore, checkAndRefreshToken } from '../stores/auth.js';
-import type { ChatMetadata } from '../types/chat.js';
 
 interface MetadataPollingService {
-	start: (chatIds: string[]) => void;
+	start: () => void;
 	stop: () => void;
-	updateChatIds: (chatIds: string[]) => void;
 	isRunning: () => boolean;
 }
 
+// One request for every chat the user is in: updates unread state, and picks up chats
+// and members added or removed from another window or device.
 function createMetadataPollingService(): MetadataPollingService {
 	let intervalId: number | null = null;
 	let isPolling = false;
-	let currentChatIds: string[] = [];
 
 	const POLL_INTERVAL = 10000; // 10 seconds
-	const STAGGER_DELAY = 100; // 100ms between requests
 
-	async function pollChatMetadata(chatId: string): Promise<ChatMetadata | null> {
-		try {
-			const authState = get(authStore);
-			if (!authState.token) {
-				return null;
-			}
-
-			return await fetchChatMetadata(authState.token, chatId);
-		} catch (error) {
-			console.warn(`Failed to fetch metadata for chat ${chatId}:`, error);
-			return null;
+	function stop() {
+		isPolling = false;
+		if (intervalId !== null) {
+			clearInterval(intervalId);
+			intervalId = null;
 		}
 	}
 
-	async function pollAllChatsMetadata() {
-		if (!isPolling || currentChatIds.length === 0) {
-			return;
-		}
+	async function poll() {
+		if (!isPolling) return;
 
 		const tokenRefreshed = await checkAndRefreshToken();
 		if (!tokenRefreshed) {
-			isPolling = false;
-			if (intervalId !== null) {
-				clearInterval(intervalId);
-				intervalId = null;
-			}
+			stop();
 			return;
 		}
 
-		const metadataResponses: ChatMetadata[] = [];
-		for (let i = 0; i < currentChatIds.length; i++) {
-			const chatId = currentChatIds[i];
+		const token = get(authStore).token;
+		if (!token) return;
 
-			// Add stagger delay (except for first request)
-			if (i > 0) {
-				await new Promise(resolve => setTimeout(resolve, STAGGER_DELAY));
-			}
-
-			const metadata = await pollChatMetadata(chatId);
-			if (metadata) {
-				metadataResponses.push(metadata);
-			}
+		const versionAtStart = chatListVersion();
+		let chats;
+		try {
+			chats = await fetchChats(token);
+		} catch (error) {
+			console.warn('Failed to refresh chats:', error);
+			return;
 		}
+		if (!isPolling) return;
 
-		const chatLikeObjects = metadataResponses.map(metadata => ({
-			id: metadata.id,
-			lastMessageAt: metadata.lastMessageAt,
-			name: '',
-			members: [],
-			createdBy: '',
-			createdAt: '',
-			updatedAt: ''
-		}));
-		if (chatLikeObjects.length > 0) {
-			chatNotifications.checkForUpdates(chatLikeObjects);
-		}
+		chatNotifications.checkForUpdates(chats);
+		applyRefreshedChats(chats, versionAtStart);
 	}
 
 	return {
-		start: (chatIds: string[]) => {
-			if (isPolling) {
-				currentChatIds = [...chatIds];
-				return;
-			}
-
-			currentChatIds = [...chatIds];
+		start: () => {
+			if (isPolling) return;
 			isPolling = true;
-
-			pollAllChatsMetadata();
-			intervalId = window.setInterval(pollAllChatsMetadata, POLL_INTERVAL);
+			poll();
+			intervalId = window.setInterval(poll, POLL_INTERVAL);
 		},
-
-		stop: () => {
-			if (!isPolling) {
-				return;
-			}
-
-			isPolling = false;
-			currentChatIds = [];
-
-			if (intervalId !== null) {
-				clearInterval(intervalId);
-				intervalId = null;
-			}
-		},
-
-		updateChatIds: (chatIds: string[]) => {
-			currentChatIds = [...chatIds];
-		},
-
+		stop,
 		isRunning: () => isPolling
 	};
 }

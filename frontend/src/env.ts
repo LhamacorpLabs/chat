@@ -8,6 +8,5 @@ export const variables = defineEnvVars({
 	PUBLIC_CHAT_API_URL: publicStatic,
 	PUBLIC_AUTH_API_URL: publicStatic,
 	PUBLIC_AUTH_UI_URL: publicStatic,
-	PUBLIC_MQTT_BROKER_URL: publicStatic,
-	PUBLIC_REALTIME_MODE: publicStatic
+	PUBLIC_MQTT_BROKER_URL: publicStatic
 });
