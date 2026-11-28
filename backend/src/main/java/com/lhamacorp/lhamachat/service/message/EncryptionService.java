@@ -4,7 +4,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -25,11 +24,11 @@ public class EncryptionService {
     private static final String ALGORITHM = "AES";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final String HKDF_ALGORITHM = "HmacSHA256";
-    private static final int KEY_LENGTH = 256;
     private static final int KEY_LENGTH_BYTES = 32;
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 16;
     private static final String HKDF_INFO = "lhama-chat-encryption";
+    private static final int MIN_MASTER_KEY_BYTES = 16;
 
     private final SecretKey masterKey;
     private final SecureRandom secureRandom;
@@ -172,20 +171,28 @@ public class EncryptionService {
     }
 
     /**
-     * Initialize master key from environment variable or generate a new one
+     * Load the master key from configuration. There is deliberately no fallback: a key
+     * generated at startup would make every stored message unreadable after a restart,
+     * and would differ between instances.
      */
-    private SecretKey initializeMasterKey(String masterKeyBase64) {
-        try {
-            if (masterKeyBase64 == null || masterKeyBase64.trim().isEmpty()) {
-                KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);
-                keyGenerator.init(KEY_LENGTH);
-                return keyGenerator.generateKey();
-            } else {
-                byte[] keyBytes = Base64.getDecoder().decode(masterKeyBase64);
-                return new SecretKeySpec(keyBytes, ALGORITHM);
-            }
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to initialize encryption master key", e);
+    private static SecretKey initializeMasterKey(String masterKeyBase64) {
+        if (masterKeyBase64 == null || masterKeyBase64.isBlank()) {
+            throw new IllegalStateException(
+                    "chat.encryption.master-key (env chat_master_key) must be set to a base64-encoded key");
         }
+
+        byte[] keyBytes;
+        try {
+            keyBytes = Base64.getDecoder().decode(masterKeyBase64.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("chat.encryption.master-key is not valid base64", e);
+        }
+
+        if (keyBytes.length < MIN_MASTER_KEY_BYTES) {
+            throw new IllegalStateException(
+                    "chat.encryption.master-key must be at least " + MIN_MASTER_KEY_BYTES + " bytes");
+        }
+
+        return new SecretKeySpec(keyBytes, ALGORITHM);
     }
 }
