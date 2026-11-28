@@ -29,6 +29,7 @@ public class ReactMessageService {
     }
 
     public List<ReactMessage> findReacts(String chatId, String messageId) {
+        chatService.validateChatMembership(chatId, UserContextHolder.get().id());
         return repository.findAllByChatIdAndMessageId(chatId, messageId);
     }
 

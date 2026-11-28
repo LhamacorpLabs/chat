@@ -11,6 +11,7 @@ import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.message.MessageDecryptionService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
+import com.lhamacorp.lhamachat.exception.NotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -249,6 +250,40 @@ class MessageServiceTest {
             assertThrows(IllegalArgumentException.class, () ->
                 messageService.get(chatId, 10, null, invalidCursor)
             );
+        }
+    }
+
+    @Test
+    void testGetMessageFromAnotherChatIsNotFound() {
+        String userId = "user-123";
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+        Chat myChat = new Chat("my-chat", "Mine", List.of(new Member(userId, "user123")), userId, Instant.now(), Instant.now(), Instant.now());
+        Message otherChatMessage = new Message("msg-other", "other-chat", "someone", "encrypted", Instant.now());
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+            when(chatService.validateChatMembership("my-chat", userId)).thenReturn(myChat);
+            when(messageRepository.findById("msg-other")).thenReturn(java.util.Optional.of(otherChatMessage));
+
+            assertThrows(NotFoundException.class, () -> messageService.get("my-chat", "msg-other"));
+            verifyNoInteractions(messageDecryptionService);
+        }
+    }
+
+    @Test
+    void testDeleteMessageFromAnotherChatIsNotFound() {
+        String userId = "user-123";
+        UserContext userContext = new UserContext(userId, "user123", emptyList());
+        Chat myChat = new Chat("my-chat", "Mine", List.of(new Member(userId, "user123")), userId, Instant.now(), Instant.now(), Instant.now());
+        Message ownMessageElsewhere = new Message("msg-1", "other-chat", userId, "encrypted", Instant.now());
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+            when(chatService.validateChatMembership("my-chat", userId)).thenReturn(myChat);
+            when(messageRepository.findById("msg-1")).thenReturn(java.util.Optional.of(ownMessageElsewhere));
+
+            assertThrows(NotFoundException.class, () -> messageService.delete("my-chat", "msg-1"));
+            verify(messageRepository, never()).save(any(Message.class));
         }
     }
 }

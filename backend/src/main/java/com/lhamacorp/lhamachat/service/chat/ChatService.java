@@ -8,12 +8,9 @@ import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
-import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.invitation.InvitationService;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -43,9 +40,7 @@ public class ChatService {
     }
 
     public Chat get(String id) {
-        validateChatMembership(id, UserContextHolder.get().id());
-        return repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Chat not found"));
+        return validateChatMembership(id, UserContextHolder.get().id());
     }
 
     public Chat create(String name) {
@@ -57,12 +52,12 @@ public class ChatService {
         return repository.save(toSave);
     }
 
-    @Cacheable(value = "chatMetadata", key = "#id")
+    // Not cached: a cache keyed by chat id would skip the membership check for every
+    // user after the first one. The membership check already loads the chat by id.
     public Chat getMetadata(String id) {
         return get(id);
     }
 
-    @CacheEvict(value = "chatMetadata", key = "#id")
     public void updateLastMessage(String id, Instant date) {
         repository.updateLastMessageAt(id, date);
     }
