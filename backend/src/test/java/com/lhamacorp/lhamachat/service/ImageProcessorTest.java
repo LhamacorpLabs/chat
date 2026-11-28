@@ -1,8 +1,11 @@
 package com.lhamacorp.lhamachat.service;
 
+import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import com.lhamacorp.lhamachat.service.image.ImageProcessor;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -12,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +41,7 @@ class ImageProcessorTest {
         byte[] bomb = pngWithHeader(50_000, 50_000);
         assertTrue(bomb.length < 200);
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        ContentTooLargeException e = assertThrows(ContentTooLargeException.class,
                 () -> processor.validateAndProcess(png(bomb)));
         assertTrue(e.getMessage().contains("too large"), e.getMessage());
     }
@@ -45,8 +49,14 @@ class ImageProcessorTest {
     @Test
     void rejectsImageOverPixelBudgetWithinSideLimit() throws Exception {
         // Each side is under the limit, but the total pixel count is not.
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ContentTooLargeException.class,
                 () -> processor.validateAndProcess(png(pngWithHeader(10_000, 10_000))));
+    }
+
+    @Test
+    void tooLargeImagesAreReportedAs413() {
+        ResponseStatus status = ContentTooLargeException.class.getAnnotation(ResponseStatus.class);
+        assertEquals(HttpStatus.CONTENT_TOO_LARGE, status.value());
     }
 
     private static MockMultipartFile png(byte[] bytes) {

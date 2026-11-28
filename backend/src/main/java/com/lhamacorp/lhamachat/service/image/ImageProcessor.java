@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service.image;
 
+import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import org.apache.tika.Tika;
 import org.apache.tika.io.TikaInputStream;
 import org.springframework.stereotype.Component;
@@ -140,7 +141,8 @@ public class ImageProcessor {
                     throw new IllegalArgumentException("Invalid image data");
                 }
                 if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
-                    throw new IllegalArgumentException("Image dimensions too large: " + width + "x" + height);
+                    // 413, which the chat page shows as "image too large".
+                    throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
                 }
             } finally {
                 reader.dispose();
