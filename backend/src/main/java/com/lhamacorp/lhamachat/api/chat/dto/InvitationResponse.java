@@ -4,9 +4,6 @@ import com.lhamacorp.lhamachat.domain.invitation.InvitationStatus;
 
 import java.time.Instant;
 
-/**
- * Response containing invitation code details
- */
 public record InvitationResponse(
     String id,
     String code,

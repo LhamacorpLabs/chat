@@ -9,16 +9,16 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Base64;
 
-/**
- * Service for encrypting/decrypting chat messages using HKDF key derivation.
- * Each chat gets a unique key derived from masterKey + chatId using HKDF-SHA256.
- */
+// AES-GCM with a per-chat key derived from the master key and chat id (HKDF-SHA256, RFC 5869).
+// Stored format: Base64(IV || ciphertext+tag).
 @Service
 public class EncryptionService {
 
@@ -39,95 +39,49 @@ public class EncryptionService {
         this.masterKey = initializeMasterKey(masterKeyBase64);
     }
 
-    /**
-     * Encrypt a message using HKDF key derivation from masterKey + chatId
-     */
     public String encryptMessage(String message, String chatId) {
         try {
-            // Derive chat-specific key using HKDF
-            SecretKey chatKey = deriveChatKey(chatId);
-
-            // Generate random IV for this message
             byte[] iv = new byte[GCM_IV_LENGTH];
             secureRandom.nextBytes(iv);
 
-            // Setup cipher for encryption
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
-            cipher.init(Cipher.ENCRYPT_MODE, chatKey, parameterSpec);
+            cipher.init(Cipher.ENCRYPT_MODE, deriveChatKey(chatId), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
+            byte[] encrypted = cipher.doFinal(message.getBytes(StandardCharsets.UTF_8));
 
-            // Encrypt the message
-            byte[] encryptedBytes = cipher.doFinal(message.getBytes(StandardCharsets.UTF_8));
-
-            // Combine IV + encrypted data and encode as Base64
-            byte[] encryptedWithIv = new byte[GCM_IV_LENGTH + encryptedBytes.length];
-            System.arraycopy(iv, 0, encryptedWithIv, 0, GCM_IV_LENGTH);
-            System.arraycopy(encryptedBytes, 0, encryptedWithIv, GCM_IV_LENGTH, encryptedBytes.length);
-
-            return Base64.getEncoder().encodeToString(encryptedWithIv);
+            byte[] ivAndEncrypted = ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array();
+            return Base64.getEncoder().encodeToString(ivAndEncrypted);
         } catch (Exception e) {
             throw new RuntimeException("Failed to encrypt message", e);
         }
     }
 
-    /**
-     * Decrypt a message using HKDF key derivation from masterKey + chatId
-     */
     public String decryptMessage(String encryptedMessage, String chatId) {
         try {
-            // Derive chat-specific key using HKDF
-            SecretKey chatKey = deriveChatKey(chatId);
+            byte[] ivAndEncrypted = Base64.getDecoder().decode(encryptedMessage);
+            byte[] iv = Arrays.copyOfRange(ivAndEncrypted, 0, GCM_IV_LENGTH);
+            byte[] encrypted = Arrays.copyOfRange(ivAndEncrypted, GCM_IV_LENGTH, ivAndEncrypted.length);
 
-            // Decode the Base64 encrypted data
-            byte[] encryptedWithIv = Base64.getDecoder().decode(encryptedMessage);
-
-            // Extract IV and encrypted data
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            byte[] encryptedBytes = new byte[encryptedWithIv.length - GCM_IV_LENGTH];
-            System.arraycopy(encryptedWithIv, 0, iv, 0, GCM_IV_LENGTH);
-            System.arraycopy(encryptedWithIv, GCM_IV_LENGTH, encryptedBytes, 0, encryptedBytes.length);
-
-            // Setup cipher for decryption
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
-            cipher.init(Cipher.DECRYPT_MODE, chatKey, parameterSpec);
-
-            // Decrypt the message
-            byte[] decryptedBytes = cipher.doFinal(encryptedBytes);
-            return new String(decryptedBytes, StandardCharsets.UTF_8);
+            cipher.init(Cipher.DECRYPT_MODE, deriveChatKey(chatId), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
+            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new RuntimeException("Failed to decrypt message", e);
         }
     }
 
-    /**
-     * Derive a chat-specific encryption key using HKDF-SHA256
-     * Implementation of RFC 5869 HKDF using HMAC-SHA256
-     */
     private SecretKey deriveChatKey(String chatId) {
         try {
-            // Step 1: Extract - use chatId as salt, masterKey as input key material
-            byte[] salt = chatId.getBytes(StandardCharsets.UTF_8);
-            byte[] ikm = masterKey.getEncoded();
-            byte[] prk = hkdfExtract(salt, ikm);
-
-            // Step 2: Expand - generate the final key using HKDF info
-            byte[] info = HKDF_INFO.getBytes(StandardCharsets.UTF_8);
-            byte[] chatKeyBytes = hkdfExpand(prk, info, KEY_LENGTH_BYTES);
-
-            return new SecretKeySpec(chatKeyBytes, ALGORITHM);
+            byte[] prk = hkdfExtract(chatId.getBytes(StandardCharsets.UTF_8), masterKey.getEncoded());
+            byte[] chatKey = hkdfExpand(prk, HKDF_INFO.getBytes(StandardCharsets.UTF_8), KEY_LENGTH_BYTES);
+            return new SecretKeySpec(chatKey, ALGORITHM);
         } catch (Exception e) {
             throw new RuntimeException("Failed to derive chat encryption key", e);
         }
     }
 
-    /**
-     * HKDF Extract step: PRK = HMAC-Hash(salt, IKM)
-     */
+    // PRK = HMAC-Hash(salt, IKM)
     private byte[] hkdfExtract(byte[] salt, byte[] ikm) throws NoSuchAlgorithmException, InvalidKeyException {
         Mac hmac = Mac.getInstance(HKDF_ALGORITHM);
-
-        // If salt is empty or null, use a string of zeros
         if (salt == null || salt.length == 0) {
             salt = new byte[hmac.getMacLength()];
         }
@@ -137,9 +91,7 @@ public class EncryptionService {
         return hmac.doFinal(ikm);
     }
 
-    /**
-     * HKDF Expand step: OKM = HMAC-Hash(PRK, info | counter)
-     */
+    // OKM = T(1) | T(2) | ..., T(i) = HMAC-Hash(PRK, T(i-1) | info | i)
     private byte[] hkdfExpand(byte[] prk, byte[] info, int length) throws NoSuchAlgorithmException, InvalidKeyException {
         Mac hmac = Mac.getInstance(HKDF_ALGORITHM);
         SecretKeySpec prkKey = new SecretKeySpec(prk, HKDF_ALGORITHM);
@@ -171,9 +123,7 @@ public class EncryptionService {
         return okm;
     }
 
-    /**
-     * Initialize master key from environment variable or generate a new one
-     */
+    // Without a configured key, a random one is generated: messages won't survive a restart.
     private SecretKey initializeMasterKey(String masterKeyBase64) {
         try {
             if (masterKeyBase64 == null || masterKeyBase64.trim().isEmpty()) {

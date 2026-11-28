@@ -1,6 +1,5 @@
 package com.lhamacorp.lhamachat.service.chat;
 
-import com.github.f4b6a3.ulid.Ulid;
 import com.lhamacorp.lhamachat.api.chat.dto.InvitationResponse;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
@@ -33,6 +32,11 @@ import static java.time.Instant.now;
 @Service
 public class ChatService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
+    private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
+    private static final String IMAGE_PREFIX = "image:";
+    private static final int MAX_NAME_LENGTH = 100;
+
     private final ChatRepository repository;
     private final MessageRepository messageRepository;
     private final InvitationService invitationService;
@@ -57,11 +61,6 @@ public class ChatService {
         this.encryptionService = encryptionService;
     }
 
-    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
-    private static final String FORBIDDEN_ERROR = "You cannot execute this operation";
-    private static final String IMAGE_PREFIX = "image:";
-    private static final int MAX_NAME_LENGTH = 100;
-
     public List<Chat> get() {
         UserContext currentUser = UserContextHolder.get();
         return repository.findByMembersContaining(new Member(currentUser.id(), currentUser.username()));
@@ -79,10 +78,9 @@ public class ChatService {
             throw new BadRequestException("Chat name must be at most " + MAX_NAME_LENGTH + " characters");
         }
 
-        Ulid id = getUlid();
         Instant now = now();
         UserContext owner = UserContextHolder.get();
-        Chat toSave = new Chat(id.toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now, null);
+        Chat toSave = new Chat(getUlid().toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now, null);
 
         return repository.save(toSave);
     }
@@ -97,8 +95,8 @@ public class ChatService {
     }
 
     public Chat removeMemberOrLeave(String id, String memberId) {
-        Chat chat = validateChatMembership(id, UserContextHolder.get().id());
         String currentUserId = UserContextHolder.get().id();
+        Chat chat = validateChatMembership(id, currentUserId);
 
         if (memberId.equals(chat.createdBy())) {
             throw new BadRequestException("Chat owner cannot be removed");
@@ -163,23 +161,15 @@ public class ChatService {
     }
 
     public Chat validateChatMembership(String chatId, String requestedBy) {
-        Chat chat = repository.findById(chatId).orElse(null);
-
-        if (chat == null || !chat.members().stream().map(Member::id).toList().contains(requestedBy)) {
-            throw new ForbiddenException(FORBIDDEN_ERROR);
-        }
-
-        return chat;
+        return repository.findById(chatId)
+                .filter(chat -> chat.members().stream().anyMatch(member -> member.id().equals(requestedBy)))
+                .orElseThrow(() -> new ForbiddenException(FORBIDDEN_ERROR));
     }
 
     public Chat validateChatOwnership(String chatId, String requestedBy) {
-        Chat chat = repository.findById(chatId).orElse(null);
-
-        if (chat == null || !chat.createdBy().equals(requestedBy)) {
-            throw new ForbiddenException(FORBIDDEN_ERROR);
-        }
-
-        return chat;
+        return repository.findById(chatId)
+                .filter(chat -> chat.createdBy().equals(requestedBy))
+                .orElseThrow(() -> new ForbiddenException(FORBIDDEN_ERROR));
     }
 
 }
