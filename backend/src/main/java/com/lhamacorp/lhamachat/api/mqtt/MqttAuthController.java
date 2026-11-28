@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -17,23 +20,37 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 @RequestMapping("api/mqtt")
 public class MqttAuthController {
 
+    // Mosquitto auth plugin ACL access bits: 1 = read, 2 = write, 4 = subscribe.
+    private static final int ACC_WRITE = 2;
+
     private final AuthClient authClient;
     private final ChatService chatService;
     private final String superuserUsername;
+    private final String superuserPassword;
 
     public MqttAuthController(AuthClient authClient,
                               ChatService chatService,
-                              @Value("${mqtt.username:}") String superuserUsername) {
+                              @Value("${mqtt.username:}") String superuserUsername,
+                              @Value("${mqtt.password:}") String superuserPassword) {
         this.authClient = authClient;
         this.chatService = chatService;
         this.superuserUsername = superuserUsername;
+        this.superuserPassword = superuserPassword;
     }
 
     @PostMapping("auth")
     public ResponseEntity<Void> authenticate(@RequestParam String username, @RequestParam String password) {
-        if (isSuperuser(username, password)) {
-            return ResponseEntity.ok().build();
+        if (isSuperuser(username)) {
+            return hasSuperuserPassword(password)
+                    ? ResponseEntity.ok().build()
+                    : ResponseEntity.status(UNAUTHORIZED).build();
         }
+
+        // The ACL hook only receives the username, so it must be the validated token.
+        if (password == null || password.isBlank() || !password.equals(username)) {
+            return ResponseEntity.status(UNAUTHORIZED).build();
+        }
+
         try {
             authClient.current("Bearer " + password);
             return ResponseEntity.ok().build();
@@ -44,10 +61,9 @@ public class MqttAuthController {
 
     @PostMapping("superuser")
     public ResponseEntity<Void> superuser(@RequestParam String username) {
-        if (superuserUsername != null && !superuserUsername.isBlank() && superuserUsername.equals(username)) {
-            return ResponseEntity.ok().build();
-        }
-        return ResponseEntity.status(FORBIDDEN).build();
+        return isSuperuser(username)
+                ? ResponseEntity.ok().build()
+                : ResponseEntity.status(FORBIDDEN).build();
     }
 
     @PostMapping("acl")
@@ -55,37 +71,70 @@ public class MqttAuthController {
                                          @RequestParam String topic,
                                          @RequestParam String acc,
                                          @RequestParam(required = false) String clientid) {
-        if (superuserUsername != null && superuserUsername.equals(username)) {
+        if (isSuperuser(username)) {
             return ResponseEntity.ok().build();
+        }
+
+        TopicRef ref = parseTopic(topic);
+        if (ref == null) {
+            return ResponseEntity.status(FORBIDDEN).build();
+        }
+
+        Integer access = parseAccess(acc);
+        if (access == null) {
+            return ResponseEntity.status(FORBIDDEN).build();
+        }
+
+        // Only the backend (superuser) publishes chat messages.
+        if ("messages".equals(ref.kind()) && (access & ACC_WRITE) != 0) {
+            return ResponseEntity.status(FORBIDDEN).build();
         }
 
         try {
             UserContext user = authClient.current("Bearer " + username);
-
-            String chatId = extractChatIdFromTopic(topic);
-            if (chatId == null) {
-                return ResponseEntity.status(FORBIDDEN).build();
-            }
-
-            chatService.validateChatMembership(chatId, user.id());
+            chatService.validateChatMembership(ref.chatId(), user.id());
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             return ResponseEntity.status(FORBIDDEN).build();
         }
     }
 
-    private boolean isSuperuser(String username, String password) {
+    private boolean isSuperuser(String username) {
         return superuserUsername != null && !superuserUsername.isBlank()
-                && superuserUsername.equals(username) && superuserUsername.equals(password);
+                && superuserUsername.equals(username);
     }
 
-    private String extractChatIdFromTopic(String topic) {
+    private boolean hasSuperuserPassword(String password) {
+        if (superuserPassword == null || superuserPassword.isBlank() || password == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                superuserPassword.getBytes(StandardCharsets.UTF_8),
+                password.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Integer parseAccess(String acc) {
+        try {
+            return Integer.parseInt(acc.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private record TopicRef(String chatId, String kind) {
+    }
+
+    private static TopicRef parseTopic(String topic) {
         if (topic == null) return null;
-        String[] parts = topic.split("/");
-        if (parts.length >= 3 && "chat".equals(parts[0])
+        String[] parts = topic.split("/", -1);
+        if (parts.length == 3 && "chat".equals(parts[0]) && isConcreteSegment(parts[1])
                 && ("messages".equals(parts[2]) || "typing".equals(parts[2]))) {
-            return parts[1];
+            return new TopicRef(parts[1], parts[2]);
         }
         return null;
+    }
+
+    private static boolean isConcreteSegment(String segment) {
+        return !segment.isBlank() && !segment.contains("+") && !segment.contains("#");
     }
 }

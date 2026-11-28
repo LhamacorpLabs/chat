@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service.image;
 
+import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import org.apache.tika.Tika;
 import org.apache.tika.io.TikaInputStream;
 import org.springframework.stereotype.Component;
@@ -8,7 +9,9 @@ import org.springframework.web.multipart.MultipartFile;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -25,9 +28,13 @@ public class ImageProcessor {
     private final Tika tika = new Tika();
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/gif");
     private static final int MAX_WIDTH = 1920;
+    // Checked before decoding, to reject decompression bombs.
+    private static final int MAX_SIDE = 12_000;
+    private static final long MAX_PIXELS = 40_000_000L;
 
     public String validateAndProcess(MultipartFile file) {
         String mimeType = validate(file);
+        checkDimensions(file);
 
         BufferedImage sourceImage = null;
         BufferedImage processedImage = null;
@@ -113,6 +120,33 @@ public class ImageProcessor {
             return detectedType;
         } catch (IOException e) {
             throw new IllegalArgumentException("Could not verify file type", e);
+        }
+    }
+
+    private void checkDimensions(MultipartFile file) {
+        try (InputStream is = file.getInputStream();
+             ImageInputStream iis = ImageIO.createImageInputStream(is)) {
+            Iterator<ImageReader> readers = iis == null ? null : ImageIO.getImageReaders(iis);
+            if (readers == null || !readers.hasNext()) {
+                throw new IllegalArgumentException("Invalid image data");
+            }
+
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                long width = reader.getWidth(0);
+                long height = reader.getHeight(0);
+                if (width <= 0 || height <= 0) {
+                    throw new IllegalArgumentException("Invalid image data");
+                }
+                if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
+                    throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
+                }
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read image dimensions", e);
         }
     }
 }

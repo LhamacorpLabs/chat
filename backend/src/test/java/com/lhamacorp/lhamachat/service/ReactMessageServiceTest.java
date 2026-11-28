@@ -94,4 +94,15 @@ class ReactMessageServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    void testFindReactsRejectsNonMembers() {
+        when(chatService.validateChatMembership(CHAT_ID, USER_ID)).thenThrow(new ForbiddenException("forbidden"));
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
+            assertThrows(ForbiddenException.class, () -> reactMessageService.findReacts(CHAT_ID, "01J000000000000000000000A"));
+        }
+
+        verifyNoInteractions(repository);
+    }
 }

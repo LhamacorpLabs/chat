@@ -37,7 +37,9 @@ public class MessageService {
 
     public MessageResponse get(String chatId, String messageId) {
         Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
-        Message message = repository.findById(messageId).orElseThrow(() -> new NotFoundException("Message not found"));
+        Message message = repository.findById(messageId)
+                .filter(m -> chatId.equals(m.chatId()))
+                .orElseThrow(() -> new NotFoundException("Message not found"));
 
         return new MessageResponse(
                 message.id(),
@@ -126,6 +128,7 @@ public class MessageService {
         String deletedMessage = "[deleted message]";
 
         Message updated = repository.findById(messageId)
+                .filter(m -> chatId.equals(m.chatId()))
                 .filter(m -> m.userId().equals(userId))
                 .map(m -> repository.save(new Message(
                         m.id(),
