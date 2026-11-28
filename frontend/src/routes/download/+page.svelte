@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 
-	const repo = 'LhamacorpLabs/chat-client';
+	const repo = 'LhamacorpLabs/chat';
 	const apiUrl = `https://api.github.com/repos/${repo}/releases/latest`;
 	const releasesUrl = `https://github.com/${repo}/releases/latest`;
 

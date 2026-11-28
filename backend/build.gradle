@@ -6,6 +6,7 @@ plugins {
 }
 
 group = 'com.lhamacorp'
+description = 'chat'
 
 java {
     toolchain {

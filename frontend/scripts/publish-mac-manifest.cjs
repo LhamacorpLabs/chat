@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const REPO = 'LhamacorpLabs/chat-client';
+const REPO = 'LhamacorpLabs/chat';
 const PRODUCT_NAME = 'Chat';
 const RELEASE_DIR = path.join(__dirname, '..', 'release');
 const ARCHS = ['arm64', 'x64'];

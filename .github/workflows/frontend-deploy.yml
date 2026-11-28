@@ -1,8 +1,11 @@
-name: Deploy
+name: Frontend Deploy
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-deploy.yml'
   workflow_dispatch:
     inputs:
       branch:
@@ -12,7 +15,7 @@ on:
         type: string
 
 concurrency:
-  group: deploy
+  group: deploy-frontend
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +31,9 @@ jobs:
   test:
     name: Test
     runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -39,6 +45,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -50,6 +57,9 @@ jobs:
     name: Build & Push Image
     needs: [test, version]
     runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -61,6 +71,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -97,9 +108,9 @@ jobs:
             -t lhamacorp/chat-client:latest . --push
 
   deploy:
-    name: Deploy
+    name: Frontend Deploy
     needs: build-image
     runs-on: self-hosted
     steps:
       - name: Trigger Portainer Webhook
-        run: curl --location --request POST '${{ secrets.DEPLOY_WEBHOOK }}'
+        run: curl --location --request POST '${{ secrets.FRONTEND_DEPLOY_WEBHOOK }}'

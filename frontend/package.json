@@ -99,7 +99,7 @@
 		"publish": {
 			"provider": "github",
 			"owner": "LhamacorpLabs",
-			"repo": "chat-client"
+			"repo": "chat"
 		}
 	}
 }

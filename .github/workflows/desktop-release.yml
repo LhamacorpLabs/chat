@@ -1,4 +1,4 @@
-name: Release
+name: Desktop Release
 
 on:
   workflow_dispatch:
@@ -51,6 +51,9 @@ jobs:
     name: Test
     needs: version
     runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -62,6 +65,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -110,6 +114,9 @@ jobs:
             build-args: --win --x64
 
     runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - name: Checkout code
@@ -122,6 +129,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install npm dependencies
         run: npm ci

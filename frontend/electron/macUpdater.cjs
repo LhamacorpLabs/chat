@@ -8,7 +8,7 @@ const { sha512Hex, buildSignedMessage, verifySignature } = require('./mac-update
 const { resolveBundlePaths } = require('./mac-update/bundle-path.cjs');
 
 const MANIFEST_URL =
-	'https://github.com/LhamacorpLabs/chat-client/releases/latest/download/latest-mac.json';
+	'https://github.com/LhamacorpLabs/chat/releases/latest/download/latest-mac.json';
 
 // Non-secret - pairs with the MAC_UPDATE_SIGNING_KEY GitHub secret used to
 // sign releases in scripts/publish-mac-manifest.cjs.

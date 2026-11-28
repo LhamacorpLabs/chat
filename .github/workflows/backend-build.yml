@@ -1,8 +1,14 @@
-name: Build and Test
+name: Backend Build and Test
 
 on:
   pull_request:
     branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'settings.gradle'
+      - '.github/workflows/backend-build.yml'
 
 jobs:
   build:
