@@ -14,11 +14,8 @@
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<title>Chat</title>
 		<!--
-			No-FOUC theme script: must run as a blocking inline tag before any
-			stylesheet paints, so it can't be a normal JS import - this is a
-			manually-kept-in-sync copy of NO_FOUC_SCRIPT from
-			@lhamacorplabs/design-tokens (src/theme.ts). If that constant
-			changes, update this block to match.
+			Applies the saved theme before the first paint, so it has to be an inline
+			script. Keep it in sync with src/lib/stores/theme.ts.
 		-->
 		<script>
 			(function () {

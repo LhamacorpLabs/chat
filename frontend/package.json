@@ -26,7 +26,6 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@lhamacorplabs/design-tokens": "github:LhamacorpLabs/design-system#claude/design-system-evolution-25shdd",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.4.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.2",
