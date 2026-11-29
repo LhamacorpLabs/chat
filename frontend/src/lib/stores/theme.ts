@@ -1,12 +1,8 @@
 import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
-import {
-	applyTheme as applyThemeToDocument,
-	getPreferredTheme,
-	type Theme
-} from '@lhamacorplabs/design-tokens';
+export type Theme = 'light' | 'dark';
 
-export type { Theme };
+const THEME_KEY = 'theme';
 
 export type ThemeId =
 	'light' | 'dark' | 'nord' | 'dracula' | 'gruvbox' | 'solarized-light' | 'rose-dawn';
@@ -50,12 +46,19 @@ export const theme = writable<Theme>(defaultTheme);
 // Selected theme id (a named palette, or plain light/dark)
 export const themeId = writable<ThemeId>(defaultTheme);
 
-// Apply to document: data-theme + 'theme' localStorage come from the shared
-// design-tokens package; data-palette, 'palette' localStorage and the
-// theme-color meta tag (tints mobile browser chrome) are this app's concern.
+// Saved light/dark choice, else the system preference.
+function getPreferredTheme(): Theme {
+	const stored = localStorage.getItem(THEME_KEY);
+	if (stored === 'light' || stored === 'dark') return stored;
+	return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+// data-theme picks the light/dark tokens, data-palette a named palette on top of them;
+// theme-color tints mobile browser chrome.
 function applyOption(option: ThemeOption) {
 	if (!browser) return;
-	applyThemeToDocument(option.mode);
+	document.documentElement.setAttribute('data-theme', option.mode);
+	localStorage.setItem(THEME_KEY, option.mode);
 
 	const isPalette = option.id !== 'light' && option.id !== 'dark';
 	const root = document.documentElement;

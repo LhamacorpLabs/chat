@@ -1,12 +1,10 @@
-const { app, BrowserWindow, Menu, clipboard, shell, ipcMain, nativeImage, protocol, net, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, shell, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { autoUpdater } = require('electron-updater');
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
-const macUpdater = isMac ? require('./macUpdater.cjs') : null;
 const devServerUrl = process.env.ELECTRON_DEV_SERVER_URL || 'http://localhost:5173';
 const buildDir = path.join(__dirname, '../build');
 const appUrl = 'app://local/';
@@ -71,12 +69,16 @@ let mainWindow = null;
 // localStorage inside the renderer doesn't persist reliably.
 const storeFile = path.join(app.getPath('userData'), 'auth.json');
 
-function readStore() {
+function readJsonFile(file) {
 	try {
-		return JSON.parse(fs.readFileSync(storeFile, 'utf8'));
+		return JSON.parse(fs.readFileSync(file, 'utf8'));
 	} catch {
 		return {};
 	}
+}
+
+function readStore() {
+	return readJsonFile(storeFile);
 }
 
 function writeStore(data) {
@@ -105,11 +107,7 @@ function canEncryptSecrets() {
 }
 
 function readSecrets() {
-	try {
-		return JSON.parse(fs.readFileSync(secretFile, 'utf8'));
-	} catch {
-		return {};
-	}
+	return readJsonFile(secretFile);
 }
 
 function writeSecrets(data) {
@@ -123,13 +121,8 @@ const windowStateFile = path.join(app.getPath('userData'), 'window-state.json');
 const defaultWindowSize = { width: 800, height: 600 };
 
 function readWindowState() {
-	try {
-		const s = JSON.parse(fs.readFileSync(windowStateFile, 'utf8'));
-		if (!Number.isFinite(s.width) || !Number.isFinite(s.height)) return null;
-		return s;
-	} catch {
-		return null;
-	}
+	const s = readJsonFile(windowStateFile);
+	return Number.isFinite(s.width) && Number.isFinite(s.height) ? s : null;
 }
 
 function writeWindowState(win) {
@@ -175,6 +168,10 @@ function createWindow() {
 		...restored.bounds,
 		resizable: true,
 		fullscreen: false,
+		// Shown on first paint instead of as an empty window; the color covers the gap
+		// until then (#ffffff / #0c0c10 are the light and dark --app-bg).
+		show: false,
+		backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c0c10' : '#ffffff',
 		icon: path.join(__dirname, '../build-resources/icon.png'),
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.cjs'),
@@ -243,7 +240,15 @@ function createWindow() {
 		mainWindow.loadURL(appUrl);
 	}
 
-	if (restored.isMaximized) mainWindow.maximize();
+	const win = mainWindow;
+	const showWindow = () => {
+		if (win.isDestroyed() || win.isVisible()) return;
+		if (restored.isMaximized) win.maximize();
+		win.show();
+	};
+	win.once('ready-to-show', showWindow);
+	// Never leave the user without a window if the first paint doesn't come.
+	setTimeout(showWindow, 3000);
 
 	let saveTimer = null;
 	const scheduleSave = () => {
@@ -303,6 +308,8 @@ ipcMain.handle('secret:delete', (_event, key) => {
 	writeSecrets(data);
 });
 
+let overlayDot = null;
+
 ipcMain.handle('badge:set', (_event, count) => {
 	const unread = typeof count === 'number' && count > 0 ? count : 0;
 
@@ -313,8 +320,8 @@ ipcMain.handle('badge:set', (_event, count) => {
 
 	if (process.platform === 'win32' && mainWindow) {
 		if (unread > 0) {
-			const dot = nativeImage.createFromPath(path.join(__dirname, '../build-resources/overlay-dot.png'));
-			mainWindow.setOverlayIcon(dot, `${unread} unread message${unread === 1 ? '' : 's'}`);
+			overlayDot ??= nativeImage.createFromPath(path.join(__dirname, '../build-resources/overlay-dot.png'));
+			mainWindow.setOverlayIcon(overlayDot, `${unread} unread message${unread === 1 ? '' : 's'}`);
 		} else {
 			mainWindow.setOverlayIcon(null, '');
 		}
@@ -323,47 +330,68 @@ ipcMain.handle('badge:set', (_event, count) => {
 
 // macOS auto-update bypasses electron-updater/Squirrel.Mac entirely (see
 // macUpdater.cjs) because Squirrel.Mac requires a paid Apple Developer ID
-// signature to validate updates. Windows keeps the electron-updater/NSIS
-// path below, unchanged.
-if (!isMac) {
+// signature to validate updates. Windows/Linux use electron-updater.
+// Both are loaded on the first update check, not at startup.
+let macUpdater = null;
+let autoUpdater = null;
+
+function getMacUpdater() {
+	macUpdater ??= require('./macUpdater.cjs');
+	return macUpdater;
+}
+
+function getAutoUpdater() {
+	if (autoUpdater) return autoUpdater;
+	({ autoUpdater } = require('electron-updater'));
 	autoUpdater.autoDownload = true;
 	autoUpdater.autoInstallOnAppQuit = false;
-
 	autoUpdater.on('update-downloaded', () => {
 		mainWindow?.webContents.send('updater:ready');
 	});
-
 	autoUpdater.on('error', (error) => {
 		console.error('Auto updater error:', error);
 	});
+	return autoUpdater;
 }
 
-ipcMain.handle('updater:check', async () => {
-	if (isDev) return false;
-	if (isMac) return macUpdater.checkForUpdate(mainWindow);
+async function checkForUpdate() {
+	if (isMac) return getMacUpdater().checkForUpdate(mainWindow);
 	try {
-		const result = await autoUpdater.checkForUpdates();
+		const result = await getAutoUpdater().checkForUpdates();
 		return !!result;
 	} catch (error) {
 		console.error('Update check failed:', error);
 		return false;
 	}
+}
+
+// Every full page load (e.g. the sign-in round trip) asks for a check; reuse a recent one.
+const UPDATE_CHECK_REUSE_MS = 2 * 60 * 1000;
+let lastUpdateCheck = null;
+
+ipcMain.handle('updater:check', () => {
+	if (isDev) return false;
+	if (!lastUpdateCheck || Date.now() - lastUpdateCheck.at > UPDATE_CHECK_REUSE_MS) {
+		lastUpdateCheck = { at: Date.now(), result: checkForUpdate() };
+	}
+	return lastUpdateCheck.result;
 });
 
 ipcMain.handle('updater:quit-and-install', () => {
 	if (isMac) {
-		macUpdater.quitAndInstall();
+		getMacUpdater().quitAndInstall();
 		return;
 	}
-	autoUpdater.quitAndInstall();
+	getAutoUpdater().quitAndInstall();
 });
 
 app.whenReady().then(() => {
-	protocol.handle('app', (request) => {
+	protocol.handle('app', async (request) => {
 		const { pathname } = new URL(request.url);
 		let filePath = path.normalize(path.join(buildDir, decodeURIComponent(pathname)));
 
-		if (!filePath.startsWith(buildDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+		const isFile = filePath.startsWith(buildDir) && (await fs.promises.stat(filePath).catch(() => null))?.isFile();
+		if (!isFile) {
 			filePath = path.join(buildDir, 'index.html');
 		}
 

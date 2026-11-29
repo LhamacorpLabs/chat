@@ -225,7 +225,7 @@
 		}
 
 		return () => {
-			disconnectMqtt();
+			unsubscribeMqtt();
 		};
 	});
 
@@ -455,18 +455,16 @@
 		}
 	});
 
-	async function connectMqtt() {
-		if (!$authStore.token) return;
-		try {
-			await mqttService.connect($authStore.token);
-			mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleRealtimeMessage);
-			mqttTypingUnsubscribe = mqttService.subscribeToTyping(chatId, handleTypingEvent);
-		} catch (error) {
-			console.error('Failed to connect MQTT:', error);
-		}
+	// Subscriptions are registered right away and sent once the shared connection is up.
+	function connectMqtt() {
+		const token = $authStore.token;
+		if (!token) return;
+		mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleRealtimeMessage);
+		mqttTypingUnsubscribe = mqttService.subscribeToTyping(chatId, handleTypingEvent);
+		mqttService.connect(token).catch(error => console.error('Failed to connect MQTT:', error));
 	}
 
-	function disconnectMqtt() {
+	function unsubscribeMqtt() {
 		if (mqttUnsubscribe) {
 			mqttUnsubscribe();
 			mqttUnsubscribe = null;
@@ -480,7 +478,6 @@
 			typingPruneTimer = null;
 		}
 		typingExpiries = {};
-		mqttService.disconnect();
 	}
 
 	function handleTypingEvent(username: string) {
@@ -792,7 +789,6 @@
 
 
 	function goBack() {
-		disconnectMqtt();
 		goto(resolve('/(app)'));
 	}
 

@@ -1,9 +1,8 @@
 /*
  * App-specific base styles and token refinements.
  *
- * The COSMIC design tokens (colors, type, spacing, radii, shadows,
- * motion, light/dark theming) live in the shared
- * @lhamacorplabs/design-tokens package, imported in
+ * The design tokens (colors, type, spacing, radii, shadows, motion,
+ * light/dark theming) live in src/lib/styles/tokens.css, imported in
  * src/routes/+layout.svelte. This file only adds:
  *   - app-level refinements on top of those tokens (typography, surface
  *     layering for the sidebar/main pane, elevation, motion)
