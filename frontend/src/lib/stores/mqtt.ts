@@ -1,11 +1,14 @@
 import { writable, get } from 'svelte/store';
-import mqtt, { type MqttClient } from 'mqtt';
+import type { MqttClient } from 'mqtt';
 import type { Message } from '$lib/types/chat';
 import { PUBLIC_MQTT_BROKER_URL } from '$app/env/public';
 import { authStore, getValidToken } from '$lib/stores/auth';
 import { logDebugEvent } from '$lib/stores/debugLog';
 
 const MQTT_BROKER_URL = PUBLIC_MQTT_BROKER_URL || 'ws://localhost:9001';
+// Switching chats swaps subscriptions on the open connection; it is closed only once
+// nothing has been subscribed for this long (or on sign-out).
+const IDLE_DISCONNECT_MS = 60_000;
 
 interface MqttConnection {
     connected: boolean;
@@ -22,15 +25,29 @@ class MqttService {
     private messageHandlers: Map<string, (message: Message) => void> = new Map();
     private typingHandlers: Map<string, (username: string) => void> = new Map();
     private subscribedTopics: Set<string> = new Set();
+    private pendingConnect: Promise<void> | null = null;
+    private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
+    // Reuses the open (or opening) connection. The mqtt library is only loaded here,
+    // so it stays out of the chat page's initial bundle.
     connect(token: string): Promise<void> {
-        return new Promise((resolve, reject) => {
-            if (this.client?.connected) {
-                resolve();
-                return;
-            }
+        if (this.client?.connected) return Promise.resolve();
+        if (this.pendingConnect) return this.pendingConnect;
 
-            mqttStore.update(state => ({ ...state, connecting: true }));
+        const attempt = this.open(token).finally(() => {
+            if (this.pendingConnect === attempt) this.pendingConnect = null;
+        });
+        this.pendingConnect = attempt;
+        return attempt;
+    }
+
+    private async open(token: string): Promise<void> {
+        mqttStore.update(state => ({ ...state, connecting: true }));
+        const { default: mqtt } = await import('mqtt');
+        // Signed out (or disconnected) while the library was loading.
+        if (!this.pendingConnect || this.client) return;
+
+        return new Promise((resolve, reject) => {
             logDebugEvent('mqtt', 'connect', MQTT_BROKER_URL);
 
             this.client = mqtt.connect(MQTT_BROKER_URL, {
@@ -106,6 +123,8 @@ class MqttService {
     }
 
     disconnect() {
+        this.clearIdleTimer();
+        this.pendingConnect = null;
         if (this.client) {
             logDebugEvent('mqtt', 'disconnect', MQTT_BROKER_URL);
             this.client.end();
@@ -113,12 +132,26 @@ class MqttService {
             this.messageHandlers.clear();
             this.typingHandlers.clear();
             this.subscribedTopics.clear();
-            mqttStore.set({ connected: false, connecting: false });
         }
+        mqttStore.set({ connected: false, connecting: false });
+    }
+
+    private clearIdleTimer() {
+        if (this.idleTimer) {
+            clearTimeout(this.idleTimer);
+            this.idleTimer = null;
+        }
+    }
+
+    private scheduleIdleDisconnect() {
+        if (this.messageHandlers.size > 0 || this.typingHandlers.size > 0) return;
+        this.clearIdleTimer();
+        this.idleTimer = setTimeout(() => this.disconnect(), IDLE_DISCONNECT_MS);
     }
 
     subscribeToChat(chatId: string, onMessage: (message: Message) => void): () => void {
         const topic = `chat/${chatId}/messages`;
+        this.clearIdleTimer();
         this.messageHandlers.set(chatId, onMessage);
 
         if (this.client?.connected) {
@@ -132,11 +165,13 @@ class MqttService {
                 this.client.unsubscribe(topic);
             }
             this.subscribedTopics.delete(topic);
+            this.scheduleIdleDisconnect();
         };
     }
 
     subscribeToTyping(chatId: string, onTyping: (username: string) => void): () => void {
         const topic = `chat/${chatId}/typing`;
+        this.clearIdleTimer();
         this.typingHandlers.set(chatId, onTyping);
 
         if (this.client?.connected) {
@@ -150,6 +185,7 @@ class MqttService {
                 this.client.unsubscribe(topic);
             }
             this.subscribedTopics.delete(topic);
+            this.scheduleIdleDisconnect();
         };
     }
 
@@ -194,3 +230,8 @@ class MqttService {
 }
 
 export const mqttService = new MqttService();
+
+// The connection is authenticated as the signed-in user, so it must not outlive the session.
+authStore.subscribe(({ token }) => {
+    if (!token) mqttService.disconnect();
+});
