@@ -28,6 +28,7 @@ public class MongoConfig {
         String uri = secrets.fetch(mongoSecretName, MongoSecret.class).connection();
         MongoClientSettings settings = MongoClientSettings.builder()
                 .applyConnectionString(new ConnectionString(uri))
+                .applicationName("chat")
                 .applyToConnectionPoolSettings(builder -> builder
                         .maxSize(15)
                         .minSize(0)
