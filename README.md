@@ -1,12 +1,21 @@
-# Chat
+<p align="center">
+  <img src="docs/logo.png" alt="Chat" width="96" height="96">
+</p>
 
-Real-time chat: a Spring Boot backend and a SvelteKit frontend that also ships as a native desktop client (Electron) for macOS, Windows and Linux.
+<h1 align="center">Chat</h1>
 
-[![Backend Build](https://github.com/LhamacorpLabs/chat/actions/workflows/backend-build.yml/badge.svg)](https://github.com/LhamacorpLabs/chat/actions/workflows/backend-build.yml)
-[![Backend Release](https://github.com/LhamacorpLabs/chat/actions/workflows/backend-deploy.yml/badge.svg)](https://github.com/LhamacorpLabs/chat/actions/workflows/backend-deploy.yml)
-[![Frontend Build](https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-build.yml/badge.svg)](https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-build.yml)
-[![Frontend Deploy](https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-deploy.yml/badge.svg)](https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-deploy.yml)
-[![Desktop Release](https://github.com/LhamacorpLabs/chat/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/LhamacorpLabs/chat/actions/workflows/desktop-release.yml)
+<p align="center">
+  Real-time chat for the web and the desktop.<br>
+  A Spring Boot backend, a SvelteKit frontend and an Electron client for macOS, Windows and Linux.
+</p>
+
+<p align="center">
+  <a href="https://github.com/LhamacorpLabs/chat/actions/workflows/backend-build.yml"><img alt="Backend Build" src="https://github.com/LhamacorpLabs/chat/actions/workflows/backend-build.yml/badge.svg"></a>
+  <a href="https://github.com/LhamacorpLabs/chat/actions/workflows/backend-deploy.yml"><img alt="Backend Release" src="https://github.com/LhamacorpLabs/chat/actions/workflows/backend-deploy.yml/badge.svg"></a>
+  <a href="https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-build.yml"><img alt="Frontend Build" src="https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-build.yml/badge.svg"></a>
+  <a href="https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-deploy.yml"><img alt="Frontend Deploy" src="https://github.com/LhamacorpLabs/chat/actions/workflows/frontend-deploy.yml/badge.svg"></a>
+  <a href="https://github.com/LhamacorpLabs/chat/actions/workflows/desktop-release.yml"><img alt="Desktop Release" src="https://github.com/LhamacorpLabs/chat/actions/workflows/desktop-release.yml/badge.svg"></a>
+</p>
 
 ## Structure
 
