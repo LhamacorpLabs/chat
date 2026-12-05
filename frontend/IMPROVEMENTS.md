@@ -132,7 +132,7 @@ one item (or small related group) per session/PR — not all at once.
       extension-matching rule, which now gives everything else (the
       stable-name files actually under `static/`) `expires 1h` +
       `must-revalidate` instead. Verified both syntax (`nginx -t`) and actual
-      response headers against a real build using the `nginx:1.27-alpine`
+      response headers against a real build using the `nginx:1.31-alpine`
       image locally.
 
 ## Architecture
