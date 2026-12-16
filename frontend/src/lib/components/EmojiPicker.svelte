@@ -113,7 +113,7 @@
 
 	.emoji-grid {
 		display: grid;
-		grid-template-columns: repeat(7, 1fr);
+		grid-template-columns: repeat(7, minmax(0, 1fr));
 		gap: 2px;
 	}
 
@@ -121,7 +121,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 34px;
+		width: 100%;
 		height: 34px;
 		font-size: 1.25rem;
 		border: none;
@@ -160,6 +160,7 @@
 
 	.picker-body {
 		height: 176px;
+		overflow-x: hidden;
 		overflow-y: auto;
 	}
 
@@ -201,11 +202,18 @@
 		border-color: var(--border-focus);
 	}
 
-	.picker-search input {
+	/* Override the global input/input:focus styles (ring, padding, width): the
+	   wrapper label draws the border and focus state instead. */
+	.picker-search input,
+	.picker-search input:hover,
+	.picker-search input:focus {
 		flex: 1;
+		width: auto;
 		min-width: 0;
+		padding: 0;
 		border: none;
 		outline: none;
+		box-shadow: none;
 		background: none;
 		color: var(--text-primary);
 		font-size: 0.8125rem;
