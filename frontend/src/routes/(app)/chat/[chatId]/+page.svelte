@@ -33,6 +33,7 @@
 	import EmojiPicker from '$lib/components/EmojiPicker.svelte';
 	import EmojiAutocomplete from '$lib/components/EmojiAutocomplete.svelte';
 	import { searchAutocomplete } from '$lib/utils/emojis';
+	import { recordRecentCode } from '$lib/utils/recentEmojis';
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import { formatTime, formatFullDateTime, formatDayLabel, isSameDay } from '$lib/utils/time';
@@ -995,6 +996,7 @@
 
 	function insertEmojiFromAutocomplete(code: string) {
 		if (!messageInputElement) return;
+		recordRecentCode(code);
 		const value = messageInputElement.value;
 		const cursorPos = messageInputElement.selectionStart || 0;
 		const textBeforeCursor = value.slice(0, cursorPos);
@@ -1018,6 +1020,7 @@
 	}
 
 	function insertEmojiFromPicker(code: string) {
+		recordRecentCode(code);
 		if (!messageInputElement) {
 			newMessage += code;
 			return;

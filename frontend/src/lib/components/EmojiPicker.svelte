@@ -1,6 +1,9 @@
 <script lang="ts">
-	import { emojis } from '$lib/utils/emojis';
+	import { onMount } from 'svelte';
+	import { emojisByCategory, resolveCode, searchAutocomplete } from '$lib/utils/emojis';
+	import type { AutocompleteEntry } from '$lib/utils/emojis';
 	import { emotes } from '$lib/utils/emotes';
+	import { getRecentCodes } from '$lib/utils/recentEmojis';
 
 	interface Props {
 		onSelect: (code: string) => void;
@@ -9,59 +12,86 @@
 	let { onSelect }: Props = $props();
 
 	let tab = $state<'emoji' | 'emotes'>('emoji');
+	let query = $state('');
+	let searchInput: HTMLInputElement | undefined = $state();
+
+	const categories = emojisByCategory();
+	const recent = getRecentCodes()
+		.map(resolveCode)
+		.filter((e): e is AutocompleteEntry => !!e);
+
+	let searching = $derived(query.trim().replace(/:/g, '') !== '');
+	let results = $derived(searching ? searchAutocomplete(query, 70) : []);
+
+	onMount(() => {
+		// Skip autofocus on touch devices so the keyboard doesn't cover the grid.
+		if (window.matchMedia('(pointer: fine)').matches) searchInput?.focus();
+	});
 </script>
 
+{#snippet cell(entry: AutocompleteEntry)}
+	<button type="button" class="emoji-item" title={entry.code} onclick={() => onSelect(entry.code)}>
+		{#if entry.src}
+			<img class="emote-img" src={entry.src} alt={entry.code} loading="lazy" />
+		{:else}
+			{entry.emoji}
+		{/if}
+	</button>
+{/snippet}
+
 <div class="emoji-picker">
-	<div class="picker-tabs" role="tablist">
-		<button
-			type="button"
-			role="tab"
-			class="picker-tab"
-			class:active={tab === 'emoji'}
-			aria-selected={tab === 'emoji'}
-			onclick={() => (tab = 'emoji')}
-		>
-			Emoji
-		</button>
+	<div class="picker-header">
+		<label class="picker-search">
+			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+			<span class="sr-only">Search emoji and emotes by name</span>
+			<input bind:this={searchInput} bind:value={query} type="text" placeholder="Search…" autocomplete="off" />
+		</label>
 		{#if emotes.length > 0}
-			<button
-				type="button"
-				role="tab"
-				class="picker-tab"
-				class:active={tab === 'emotes'}
-				aria-selected={tab === 'emotes'}
-				onclick={() => (tab = 'emotes')}
-			>
-				Emotes
-			</button>
+			<div class="picker-tabs" role="tablist">
+				<button type="button" role="tab" class="picker-tab" class:active={!searching && tab === 'emoji'} aria-selected={!searching && tab === 'emoji'} onclick={() => { tab = 'emoji'; query = ''; }}>Emoji</button>
+				<button type="button" role="tab" class="picker-tab" class:active={!searching && tab === 'emotes'} aria-selected={!searching && tab === 'emotes'} onclick={() => { tab = 'emotes'; query = ''; }}>Emotes</button>
+			</div>
 		{/if}
 	</div>
 	<div class="picker-body">
-		<div class="emoji-grid">
-			{#if tab === 'emoji'}
-				{#each emojis as entry (entry.code)}
-					<button
-						type="button"
-						class="emoji-item"
-						title={entry.code}
-						onclick={() => onSelect(entry.code)}
-					>
-						{entry.emoji}
-					</button>
-				{/each}
+		{#if searching}
+			{#if results.length > 0}
+				<div class="emoji-grid">
+					{#each results as entry (entry.code)}
+						{@render cell(entry)}
+					{/each}
+				</div>
 			{:else}
-				{#each emotes as entry (entry.code)}
-					<button
-						type="button"
-						class="emoji-item"
-						title={entry.code}
-						onclick={() => onSelect(entry.code)}
-					>
-						<img class="emote-img" src={entry.src} alt={entry.code} loading="lazy" />
-					</button>
-				{/each}
+				<p class="picker-empty">No match for “{query.trim()}”.</p>
 			{/if}
-		</div>
+		{:else if tab === 'emotes'}
+			<div class="emoji-grid">
+				{#each emotes as entry (entry.code)}
+					{@render cell(entry)}
+				{/each}
+			</div>
+		{:else}
+			{#if recent.length > 0}
+				<div class="picker-section">
+					<div class="picker-section-title">Recent</div>
+					<div class="emoji-grid">
+						{#each recent as entry (entry.code)}
+							{@render cell(entry)}
+						{/each}
+					</div>
+				</div>
+			{/if}
+			{#each categories as group (group.category)}
+				<div class="picker-section">
+					<div class="picker-section-title">{group.category}</div>
+					<div class="emoji-grid">
+						{#each group.entries as entry (entry.code)}
+							{@render cell({ code: entry.code, emoji: entry.emoji })}
+						{/each}
+					</div>
+				</div>
+			{/each}
+		{/if}
 	</div>
 </div>
 
@@ -104,14 +134,11 @@
 	.picker-tabs {
 		display: flex;
 		gap: 2px;
-		margin-bottom: 0.375rem;
-		padding-bottom: 0.375rem;
-		border-bottom: 1px solid var(--border-hover);
 	}
 
 	.picker-tab {
-		flex: 1;
-		padding: 0.25rem 0.5rem;
+		height: 30px;
+		padding: 0 0.5rem;
 		border: none;
 		background: none;
 		border-radius: var(--radius-sm);
@@ -145,5 +172,72 @@
 	.emoji-item:hover {
 		background: var(--surface-hover);
 		transform: scale(1.15);
+	}
+
+	.picker-header {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 0.375rem;
+		padding-bottom: 0.375rem;
+		border-bottom: 1px solid var(--border-hover);
+	}
+
+	.picker-search {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex: 1;
+		min-width: 0;
+		height: 30px;
+		padding: 0 8px;
+		border: 1px solid var(--border-hover);
+		border-radius: var(--radius-sm);
+		background: var(--input-bg);
+		color: var(--text-muted);
+	}
+
+	.picker-search:focus-within {
+		border-color: var(--border-focus);
+	}
+
+	.picker-search input {
+		flex: 1;
+		min-width: 0;
+		border: none;
+		outline: none;
+		background: none;
+		color: var(--text-primary);
+		font-size: 0.8125rem;
+		font-family: inherit;
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+
+	.picker-section {
+		margin-bottom: 4px;
+	}
+
+	.picker-section-title {
+		padding: 2px 4px;
+		font-size: 0.625rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-muted);
+	}
+
+	.picker-empty {
+		margin: 0;
+		padding: 2.5rem 0.75rem;
+		text-align: center;
+		font-size: 0.8125rem;
+		color: var(--text-muted);
 	}
 </style>

@@ -29,6 +29,9 @@
 					{/if}
 				</span>
 				<span class="autocomplete-code">{entry.code}</span>
+				{#if entry.match === 'keyword'}
+					<span class="autocomplete-hint">keyword</span>
+				{/if}
 			</button>
 		{/each}
 	</div>
@@ -83,6 +86,12 @@
 
 	.autocomplete-emoji {
 		font-size: 1.125rem;
+	}
+
+	.autocomplete-hint {
+		margin-left: auto;
+		color: var(--text-muted);
+		font-size: 0.6875rem;
 	}
 
 	.autocomplete-code {

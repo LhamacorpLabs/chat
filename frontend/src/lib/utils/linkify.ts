@@ -8,10 +8,8 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const wordBounded = (code: string) => `(?<!\\S)${escapeRegex(code)}(?!\\S)`;
 
-const EMOJI_REPLACEMENTS: Array<[RegExp, string]> = emojis.map(({ code, emoji }) => [
-	new RegExp(wordBounded(code), 'g'),
-	emoji
-]);
+const EMOJI_BY_CODE = new Map(emojis.map(({ code, emoji }) => [code, emoji]));
+const EMOJI_REGEX = new RegExp([...EMOJI_BY_CODE.keys()].map(wordBounded).join('|'), 'g');
 
 const EMOTE_SRCS = new Map(emotes.map(({ code, src }) => [code, src]));
 const EMOTE_REGEX = EMOTE_SRCS.size
@@ -33,7 +31,7 @@ function textSegments(text: string): LinkifySegment[] {
 }
 
 function applyEmojis(text: string): string {
-	return EMOJI_REPLACEMENTS.reduce((acc, [pattern, emoji]) => acc.replace(pattern, emoji), text);
+	return text.replace(EMOJI_REGEX, code => EMOJI_BY_CODE.get(code)!);
 }
 
 // Memoization cache for linkify results to improve performance
