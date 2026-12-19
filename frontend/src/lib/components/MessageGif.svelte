@@ -62,7 +62,7 @@
 </div>
 
 {#if showLightbox}
-	<MediaLightbox src={gif.url} alt="GIF" onClose={() => showLightbox = false} />
+	<MediaLightbox items={[{ src: gif.url, alt: 'GIF' }]} onClose={() => showLightbox = false} />
 {/if}
 
 <style>

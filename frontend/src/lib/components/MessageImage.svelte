@@ -3,6 +3,7 @@
 	import { getImage } from '../api/chat';
 	import { authStore } from '../stores/auth';
 	import MediaLightbox from './ui/MediaLightbox.svelte';
+	import { imageSrc } from '../utils/imageSrc';
 	import LoadingSpinner from './ui/LoadingSpinner.svelte';
 
 	interface Props {
@@ -10,9 +11,11 @@
 		isLoading?: boolean;
 		/** Fill the parent box (grid tile) and crop to cover, instead of natural sizing. */
 		fill?: boolean;
+		/** Open handler supplied by a parent that shows all of a message's images in one lightbox. */
+		onOpen?: () => void;
 	}
 
-	let { attachment, isLoading = false, fill = false }: Props = $props();
+	let { attachment, isLoading = false, fill = false, onOpen }: Props = $props();
 
 	let imageLoaded = $state(false);
 	let imageError = $state(false);
@@ -48,20 +51,14 @@
 	});
 
 	function getImageSrc(): string {
-		const content = attachment.content || fullImageData?.content;
-		if (!content) return '';
-
-		// Check if content already includes data URL prefix
-		if (content.startsWith('data:')) {
-			return content;
-		}
-
-		// Add data URL prefix based on content type
-		const mimeType = attachment.metadata.ContentType || 'image/jpeg';
-		return `data:${mimeType};base64,${content}`;
+		return imageSrc(fullImageData ?? attachment);
 	}
 
 	function openLightbox() {
+		if (onOpen) {
+			onOpen();
+			return;
+		}
 		showLightbox = true;
 	}
 </script>
@@ -94,7 +91,9 @@
 </div>
 
 {#if showLightbox}
-	<MediaLightbox src={getImageSrc()} alt={attachment.metadata.filename} filename={attachment.metadata.filename} onClose={() => showLightbox = false} />
+	<MediaLightbox
+		items={[{ src: getImageSrc(), alt: attachment.metadata.filename, filename: attachment.metadata.filename }]}
+		onClose={() => showLightbox = false} />
 {/if}
 
 <style>
