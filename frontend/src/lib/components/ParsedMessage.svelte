@@ -5,6 +5,8 @@
 	import MessageImage from './MessageImage.svelte';
 	import ReplyPreview from './ReplyPreview.svelte';
 	import LoadingSpinner from './ui/LoadingSpinner.svelte';
+	import MediaLightbox from './ui/MediaLightbox.svelte';
+	import { imageSrc } from '../utils/imageSrc';
 	import { getImage } from '../api/chat';
 	import { authStore } from '../stores/auth';
 	import type { ImageAttachment, Message } from '../types/chat';
@@ -44,6 +46,24 @@
 		hasLoadedOnce: false,
 		loadingFailed: false
 	});
+
+	// All of this message's images share one lightbox so they can be swiped through.
+	let viewableImages = $derived(
+		loadState.loadedImages.filter((image): image is ImageAttachment => image !== null)
+	);
+	let lightboxItems = $derived(
+		viewableImages.map((image) => ({
+			src: imageSrc(image),
+			alt: image.metadata.filename,
+			filename: image.metadata.filename
+		}))
+	);
+	let lightboxIndex = $state<number | null>(null);
+
+	function openLightbox(image: ImageAttachment) {
+		const index = viewableImages.indexOf(image);
+		lightboxIndex = index === -1 ? 0 : index;
+	}
 
 	// Only trigger effect when content actually changes
 	$effect(() => {
@@ -146,16 +166,24 @@
 				{#each loadState.loadedImages as image, index (image?.id ?? index)}
 					{#if image}
 						{#if count === 1}
-							<MessageImage attachment={image} />
+							<MessageImage attachment={image} onOpen={() => openLightbox(image)} />
 						{:else}
 							<div class="tile">
-								<MessageImage attachment={image} fill />
+								<MessageImage attachment={image} fill onOpen={() => openLightbox(image)} />
 							</div>
 						{/if}
 					{/if}
 				{/each}
 			{/if}
 		</div>
+	{/if}
+
+	{#if lightboxIndex !== null && lightboxItems.length > 0}
+		<MediaLightbox
+			items={lightboxItems}
+			startIndex={lightboxIndex}
+			onClose={() => (lightboxIndex = null)}
+		/>
 	{/if}
 {/if}
 
