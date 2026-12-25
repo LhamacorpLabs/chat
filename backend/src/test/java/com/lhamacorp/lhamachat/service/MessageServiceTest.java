@@ -9,6 +9,7 @@ import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.domain.message.Message;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
+import com.lhamacorp.lhamachat.service.image.ImageService;
 import com.lhamacorp.lhamachat.service.message.MessageDecryptionService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
@@ -42,12 +43,15 @@ class MessageServiceTest {
     @Mock
     private MessageDecryptionService messageDecryptionService;
 
+    @Mock
+    private ImageService imageService;
+
     private MessageService messageService;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        messageService = new MessageService(messageRepository, chatService, messageDecryptionService);
+        messageService = new MessageService(messageRepository, chatService, messageDecryptionService, imageService);
     }
 
     @Test

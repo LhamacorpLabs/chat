@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.List;
 
@@ -38,6 +39,7 @@ class MqttAuthControllerTest {
     private ChatService chatService;
 
     private MqttAuthController controller;
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     @BeforeEach
     void setUp() {
@@ -51,39 +53,52 @@ class MqttAuthControllerTest {
 
     @Test
     void authAcceptsValidTokenAsUsernameAndPassword() {
-        assertEquals(HttpStatus.OK, controller.authenticate("token", "token").getStatusCode());
+        assertEquals(HttpStatus.OK, controller.authenticate("token", "token", request).getStatusCode());
     }
 
     @Test
     void authRejectsInvalidToken() {
-        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate("bad", "bad").getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate("bad", "bad", request).getStatusCode());
     }
 
     @Test
     void authRejectsValidTokenWithDifferentUsername() {
-        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate("someone-else", "token").getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate("someone-else", "token", request).getStatusCode());
     }
 
     @Test
     void authAcceptsSuperuserWithConfiguredPassword() {
-        assertEquals(HttpStatus.OK, controller.authenticate(SUPERUSER, SUPERUSER_PASSWORD).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.authenticate(SUPERUSER, SUPERUSER_PASSWORD, request).getStatusCode());
     }
 
     @Test
     void authRejectsSuperuserUsernameWithUserToken() {
-        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate(SUPERUSER, "token").getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate(SUPERUSER, "token", request).getStatusCode());
         verify(authClient, never()).current(anyString());
     }
 
     @Test
     void authRejectsSuperuserUsernameAsPassword() {
-        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate(SUPERUSER, SUPERUSER).getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate(SUPERUSER, SUPERUSER, request).getStatusCode());
     }
 
     @Test
     void authRejectsSuperuserWhenNoPasswordIsConfigured() {
         MqttAuthController noPassword = new MqttAuthController(authClient, chatService, SUPERUSER, "");
-        assertEquals(HttpStatus.UNAUTHORIZED, noPassword.authenticate(SUPERUSER, "").getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, noPassword.authenticate(SUPERUSER, "", request).getStatusCode());
+    }
+
+    @Test
+    void authBlocksAClientThatKeepsGuessingTheSuperuserPassword() {
+        for (int i = 0; i < 5; i++) {
+            assertEquals(HttpStatus.UNAUTHORIZED, controller.authenticate(SUPERUSER, "guess" + i, request).getStatusCode());
+        }
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, controller.authenticate(SUPERUSER, SUPERUSER_PASSWORD, request).getStatusCode());
+
+        MockHttpServletRequest other = new MockHttpServletRequest();
+        other.setRemoteAddr("10.0.0.2");
+        assertEquals(HttpStatus.OK, controller.authenticate(SUPERUSER, SUPERUSER_PASSWORD, other).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.authenticate("token", "token", request).getStatusCode());
     }
 
     // --- superuser ---

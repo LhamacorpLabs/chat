@@ -3,7 +3,9 @@ import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
+import { loadEnv } from 'vite';
 import { execSync } from 'child_process';
+import { contentSecurityPolicy } from './csp';
 
 function getAppVersion(): string {
 	if (process.env.APP_VERSION) {
@@ -18,7 +20,7 @@ function getAppVersion(): string {
 	}
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
 	plugins: [
 		sveltekit({
 			preprocess: vitePreprocess(),
@@ -33,6 +35,9 @@ export default defineConfig({
 
 			// SvelteKit 3 removed the built-in $lib alias
 			alias: { $lib: 'src/lib' },
+
+			// Allows the servers this build is configured for (.env or the environment)
+			csp: contentSecurityPolicy(loadEnv(mode, process.cwd(), 'PUBLIC_')),
 
 			// Use static adapter for nginx deployment
 			adapter: adapter({
@@ -54,4 +59,4 @@ export default defineConfig({
 		setupFiles: ['./src/tests/setup.ts'],
 		globals: true
 	}
-});
+}));

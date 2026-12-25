@@ -4,11 +4,15 @@ import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.repository.image.ImageRepository;
+import com.lhamacorp.lhamachat.service.chat.ChatService;
+import com.lhamacorp.lhamachat.service.image.ImageCipher;
 import com.lhamacorp.lhamachat.service.image.ImageProcessor;
+import com.lhamacorp.lhamachat.service.message.EncryptionService;
 import com.lhamacorp.lhamachat.service.image.ImageService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.mock.web.MockMultipartFile;
 
 import static java.util.Collections.emptyList;
@@ -23,7 +27,8 @@ class ImageServiceTest {
 
     private final ImageProcessor processor = mock(ImageProcessor.class);
     private final ImageRepository repository = mock(ImageRepository.class);
-    private final ImageService service = new ImageService(processor, repository);
+    private final ImageService service = new ImageService(processor, repository,
+            new ImageCipher(new EncryptionService("")), mock(ChatService.class), new ConcurrentMapCacheManager("image"));
 
     @Test
     void uploadWithoutFilenameOrContentTypeUsesDefaults() {

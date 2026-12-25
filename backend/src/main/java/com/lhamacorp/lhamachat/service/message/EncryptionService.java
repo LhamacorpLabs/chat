@@ -33,40 +33,53 @@ public class EncryptionService {
 
     private final SecretKey masterKey;
     private final SecureRandom secureRandom;
+    private final boolean keyConfigured;
 
     public EncryptionService(@Value("${chat.encryption.master-key:}") String masterKeyBase64) {
         this.secureRandom = new SecureRandom();
         this.masterKey = initializeMasterKey(masterKeyBase64);
+        this.keyConfigured = masterKeyBase64 != null && !masterKeyBase64.trim().isEmpty();
     }
 
     public String encryptMessage(String message, String chatId) {
+        return Base64.getEncoder().encodeToString(encrypt(message.getBytes(StandardCharsets.UTF_8), chatId));
+    }
+
+    public String decryptMessage(String encryptedMessage, String chatId) {
+        return new String(decrypt(Base64.getDecoder().decode(encryptedMessage), chatId), StandardCharsets.UTF_8);
+    }
+
+    /** Returns IV || ciphertext+tag, with a key derived from {@code context} (a chat id for messages). */
+    public byte[] encrypt(byte[] plain, String context) {
         try {
             byte[] iv = new byte[GCM_IV_LENGTH];
             secureRandom.nextBytes(iv);
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, deriveChatKey(chatId), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
-            byte[] encrypted = cipher.doFinal(message.getBytes(StandardCharsets.UTF_8));
+            cipher.init(Cipher.ENCRYPT_MODE, deriveChatKey(context), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
+            byte[] encrypted = cipher.doFinal(plain);
 
-            byte[] ivAndEncrypted = ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array();
-            return Base64.getEncoder().encodeToString(ivAndEncrypted);
+            return ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array();
         } catch (Exception e) {
-            throw new RuntimeException("Failed to encrypt message", e);
+            throw new RuntimeException("Failed to encrypt", e);
         }
     }
 
-    public String decryptMessage(String encryptedMessage, String chatId) {
+    public byte[] decrypt(byte[] ivAndEncrypted, String context) {
         try {
-            byte[] ivAndEncrypted = Base64.getDecoder().decode(encryptedMessage);
             byte[] iv = Arrays.copyOfRange(ivAndEncrypted, 0, GCM_IV_LENGTH);
             byte[] encrypted = Arrays.copyOfRange(ivAndEncrypted, GCM_IV_LENGTH, ivAndEncrypted.length);
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, deriveChatKey(chatId), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
-            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+            cipher.init(Cipher.DECRYPT_MODE, deriveChatKey(context), new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
+            return cipher.doFinal(encrypted);
         } catch (Exception e) {
-            throw new RuntimeException("Failed to decrypt message", e);
+            throw new RuntimeException("Failed to decrypt", e);
         }
+    }
+
+    public boolean isKeyConfigured() {
+        return keyConfigured;
     }
 
     private SecretKey deriveChatKey(String chatId) {

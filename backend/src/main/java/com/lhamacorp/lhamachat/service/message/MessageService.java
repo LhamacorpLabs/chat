@@ -11,6 +11,7 @@ import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
+import com.lhamacorp.lhamachat.service.image.ImageService;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -35,10 +36,16 @@ public class MessageService {
     private final ChatService chatService;
     private final MessageDecryptionService encryptService;
 
-    public MessageService(MessageRepository repository, ChatService chatService, MessageDecryptionService encryptService) {
+    private final ImageService imageService;
+
+    public MessageService(MessageRepository repository,
+                          ChatService chatService,
+                          MessageDecryptionService encryptService,
+                          ImageService imageService) {
         this.repository = repository;
         this.chatService = chatService;
         this.encryptService = encryptService;
+        this.imageService = imageService;
     }
 
     public MessageResponse get(String chatId, String messageId) {
@@ -106,6 +113,7 @@ public class MessageService {
 
         Instant now = now();
         Message saved = repository.save(new Message(getUlid().toString(), chatId, userId, encryptService.encryptMessage(message, chatId), now));
+        imageService.attach(message, chatId, saved.id(), userId);
         chatService.updateLastMessage(chatId, now);
 
         return toResponse(saved, message, chat);
@@ -126,6 +134,7 @@ public class MessageService {
                         encryptService.encryptMessage(DELETED_MESSAGE, chatId),
                         m.createdAt()
                 ))).orElseThrow(() -> new NotFoundException("Message not found"));
+        imageService.deleteForMessage(chatId, updated.id());
 
         return toResponse(updated, DELETED_MESSAGE, chat);
     }

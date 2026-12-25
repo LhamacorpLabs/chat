@@ -16,11 +16,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.List;
 
 import static com.lhamacorp.lhamachat.domain.invitation.InvitationStatus.ACTIVE;
 import static java.time.Instant.now;
-import static java.time.temporal.ChronoUnit.DAYS;
 
 @Service
 public class InvitationService {
@@ -36,6 +36,7 @@ public class InvitationService {
     private static final String CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom random = new SecureRandom();
     private static final int CODE_LENGTH = 8;
+    private static final Duration LIFETIME = Duration.ofHours(24);
     private static final String EVERY_DAY = "0 0 0 * * *";
 
     // Callers check chat ownership (ChatService.validateChatOwnership).
@@ -59,6 +60,7 @@ public class InvitationService {
 
     public List<InvitationResponse> listActiveInvitations(Chat chat) {
         return invitationRepository.findByChatIdAndStatus(chat.id(), ACTIVE).stream()
+                .filter(invitation -> !isExpired(invitation))
                 .map(invitation -> mapToResponse(invitation, chat.name()))
                 .toList();
     }
@@ -72,6 +74,10 @@ public class InvitationService {
 
         if (invitation.status() != ACTIVE) {
             throw new BadRequestException("Invitation code has already been used");
+        }
+
+        if (isExpired(invitation)) {
+            throw new BadRequestException("Invitation code has expired");
         }
 
         Chat chat = chatRepository.findById(invitation.chatId())
@@ -92,6 +98,10 @@ public class InvitationService {
 
     public void deleteForChat(String chatId) {
         invitationRepository.deleteByChatId(chatId);
+    }
+
+    private boolean isExpired(Invitation invitation) {
+        return invitation.createdAt().isBefore(now().minus(LIFETIME));
     }
 
     private String generateUniqueCode() {
@@ -139,7 +149,7 @@ public class InvitationService {
     @SchedulerLock(name = "InvitationService_cleanupOldInvitations")
     public void cleanupInvitations() {
         invitationRepository.findAll().stream()
-                .filter(inv -> inv.createdAt().isBefore(now().minus(1, DAYS)))
+                .filter(this::isExpired)
                 .forEach(invitationRepository::delete);
     }
 

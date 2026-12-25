@@ -1,6 +1,7 @@
 package com.lhamacorp.lhamachat.config;
 
 import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
 import com.lhamacorp.lhamachat.domain.message.Message;
@@ -63,6 +64,7 @@ class MongoIndexesTest {
         assertTrue(isUnique(Invitation.class, "{\"code\": 1}"));
         assertTrue(indexKeys(Invitation.class).contains("{\"chatId\": 1, \"status\": 1}"));
         assertTrue(indexKeys(Chat.class).contains("{\"members\": 1}"));
+        assertTrue(indexKeys(Image.class).contains("{\"chatId\": 1, \"messageId\": 1}"));
     }
 
     @Test
