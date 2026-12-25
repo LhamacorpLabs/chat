@@ -33,6 +33,9 @@ export default defineConfig(({ mode }) => ({
 				}
 			},
 
+			// Registered by the root layout, which leaves out the desktop app
+			serviceWorker: { register: false },
+
 			// SvelteKit 3 removed the built-in $lib alias
 			alias: { $lib: 'src/lib' },
 
