@@ -24,6 +24,8 @@ public interface MessageRepository extends MongoRepository<Message, String> {
 
     Stream<Message> streamByChatId(String chatId);
 
+    Stream<Message> streamAllByOrderByIdAsc();
+
     void deleteByChatId(String chatId);
 
 }

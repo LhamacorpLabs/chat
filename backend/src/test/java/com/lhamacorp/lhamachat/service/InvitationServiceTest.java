@@ -203,4 +203,17 @@ class InvitationServiceTest {
             assertThrows(NotFoundException.class, () -> invitationService.redeemInvitation(CODE));
         }
     }
+
+    @Test
+    void testRedeemInvitationOlderThanADayIsRejectedBeforeCleanupRuns() {
+        Invitation stale = new Invitation("inv-123", CODE, CHAT_ID, "owner-456", now().minusSeconds(25 * 3600), InvitationStatus.ACTIVE, null);
+        when(invitationRepository.findByCode(CODE)).thenReturn(Optional.of(stale));
+
+        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
+            mockedHolder.when(UserContextHolder::get).thenReturn(USER);
+            assertThrows(BadRequestException.class, () -> invitationService.redeemInvitation(CODE));
+        }
+
+        verify(invitationRepository, never()).claim(any(), any());
+    }
 }

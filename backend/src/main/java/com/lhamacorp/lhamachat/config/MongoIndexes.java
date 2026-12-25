@@ -1,6 +1,7 @@
 package com.lhamacorp.lhamachat.config;
 
 import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
 import com.lhamacorp.lhamachat.domain.message.Message;
@@ -42,6 +43,8 @@ public class MongoIndexes {
 
         ensure(Invitation.class, new Index().on("code", ASC).unique());
         ensure(Invitation.class, new Index().on("chatId", ASC).on("status", ASC));
+
+        ensure(Image.class, new Index().on("chatId", ASC).on("messageId", ASC));
 
         ensure(Chat.class, new Index().on("members", ASC));
     }

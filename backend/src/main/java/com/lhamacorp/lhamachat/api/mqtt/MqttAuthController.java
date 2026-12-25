@@ -1,8 +1,10 @@
 package com.lhamacorp.lhamachat.api.mqtt;
 
 import com.lhamacorp.lhamachat.client.AuthClient;
+import com.lhamacorp.lhamachat.config.RateLimiter;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,8 +14,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 
 import static org.springframework.http.HttpStatus.FORBIDDEN;
+import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @RestController
@@ -22,6 +26,9 @@ public class MqttAuthController {
 
     // Mosquitto auth plugin ACL access bits: 1 = read, 2 = write, 4 = subscribe.
     private static final int ACC_WRITE = 2;
+
+    // Per client address: a wrong superuser password is only ever a guess or a misconfiguration.
+    private final RateLimiter superuserFailures = new RateLimiter(5, Duration.ofMinutes(1));
 
     private final AuthClient authClient;
     private final ChatService chatService;
@@ -39,11 +46,19 @@ public class MqttAuthController {
     }
 
     @PostMapping("auth")
-    public ResponseEntity<Void> authenticate(@RequestParam String username, @RequestParam String password) {
+    public ResponseEntity<Void> authenticate(@RequestParam String username,
+                                             @RequestParam String password,
+                                             HttpServletRequest request) {
         if (isSuperuser(username)) {
-            return hasSuperuserPassword(password)
-                    ? ResponseEntity.ok().build()
-                    : ResponseEntity.status(UNAUTHORIZED).build();
+            String client = request.getRemoteAddr();
+            if (superuserFailures.isExhausted(client)) {
+                return ResponseEntity.status(TOO_MANY_REQUESTS).build();
+            }
+            if (hasSuperuserPassword(password)) {
+                return ResponseEntity.ok().build();
+            }
+            superuserFailures.tryAcquire(client);
+            return ResponseEntity.status(UNAUTHORIZED).build();
         }
 
         // The ACL hook only receives the username, so it must be the validated token.
