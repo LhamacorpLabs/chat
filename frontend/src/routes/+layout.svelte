@@ -5,6 +5,7 @@
 	import { loadTheme } from '$lib/stores/theme';
 	import { checkAndRefreshIfNewDay } from '$lib/utils/dailyRefresh';
 	import { startUpdateChecker } from '$lib/utils/updater';
+	import { registerServiceWorker } from '$lib/utils/serviceWorker';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
 	import DebugPanel from '$lib/components/DebugPanel.svelte';
 
@@ -15,6 +16,7 @@
 			return;
 		}
 
+		registerServiceWorker();
 		loadTheme();
 		await loadAuth();
 		startUpdateChecker();
