@@ -345,11 +345,22 @@ function getAutoUpdater() {
 	({ autoUpdater } = require('electron-updater'));
 	autoUpdater.autoDownload = true;
 	autoUpdater.autoInstallOnAppQuit = false;
+	let downloading = false;
+	const sendProgress = (percent) => mainWindow?.webContents.send('updater:progress', percent);
+	autoUpdater.on('update-available', () => {
+		if (downloading) return;
+		downloading = true;
+		sendProgress(0);
+	});
+	autoUpdater.on('download-progress', ({ percent }) => sendProgress(Math.floor(percent)));
 	autoUpdater.on('update-downloaded', () => {
+		downloading = false;
 		mainWindow?.webContents.send('updater:ready');
 	});
 	autoUpdater.on('error', (error) => {
 		console.error('Auto updater error:', error);
+		if (downloading) sendProgress(null);
+		downloading = false;
 	});
 	return autoUpdater;
 }
@@ -358,6 +369,8 @@ async function checkForUpdate() {
 	if (isMac) return getMacUpdater().checkForUpdate(mainWindow);
 	try {
 		const result = await getAutoUpdater().checkForUpdates();
+		// The 'error' event already reports a failed download.
+		result?.downloadPromise?.catch(() => {});
 		return !!result;
 	} catch (error) {
 		console.error('Update check failed:', error);
@@ -371,8 +384,16 @@ let lastUpdateCheck = null;
 
 ipcMain.handle('updater:check', () => {
 	if (isDev) return false;
-	if (!lastUpdateCheck || Date.now() - lastUpdateCheck.at > UPDATE_CHECK_REUSE_MS) {
-		lastUpdateCheck = { at: Date.now(), result: checkForUpdate() };
+	// A check still running (a long download on macOS) is always shared; a failed one is not reused.
+	const { pending, at } = lastUpdateCheck ?? {};
+	if (!lastUpdateCheck || (!pending && Date.now() - at > UPDATE_CHECK_REUSE_MS)) {
+		const check = { at: Date.now(), pending: true };
+		check.result = checkForUpdate().then((ok) => {
+			check.pending = false;
+			if (!ok && lastUpdateCheck === check) lastUpdateCheck = null;
+			return ok;
+		});
+		lastUpdateCheck = check;
 	}
 	return lastUpdateCheck.result;
 });

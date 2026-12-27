@@ -7,7 +7,7 @@
 	import { themeId, setTheme, THEME_OPTIONS, type ThemeId } from '$lib/stores/theme';
 	import { pushOn, showPreview, enablePush, disablePush } from '$lib/stores/push';
 	import { requestNotificationPermission } from '$lib/utils/osNotification';
-	import { checkForUpdate, restartApp, updateReady } from '$lib/utils/updater';
+	import { checkForUpdate, downloadProgress, restartApp, updateReady } from '$lib/utils/updater';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import AvatarModal from '$lib/components/AvatarModal.svelte';
 
@@ -18,20 +18,30 @@
 	let showAvatarModal = $state(false);
 
 	let checking = $state(false);
-	let checkResult = $state('');
+	let upToDate = $state(false);
+	let checkFailed = $state(false);
 	const canApplyUpdate = $derived(isElectron ? $updateReady : updated.current);
+
+	const percent = $derived(typeof $downloadProgress === 'number' ? $downloadProgress : null);
+	const downloading = $derived(percent !== null);
+	const updateError = $derived(
+		$downloadProgress === 'failed' ? 'The download failed. Try again.' : checkFailed ? 'The check failed. Try again.' : ''
+	);
 
 	async function checkVersion() {
 		checking = true;
-		checkResult = '';
+		upToDate = false;
+		checkFailed = false;
 		try {
 			if (isElectron) {
-				checkResult = (await checkForUpdate()) ? 'If there is a new version, it downloads in the background' : 'The check failed. Try again.';
+				const ok = await checkForUpdate();
+				checkFailed = !ok;
+				upToDate = ok;
 			} else {
-				checkResult = (await updated.check()) ? '' : 'You have the latest version';
+				upToDate = !(await updated.check());
 			}
 		} catch {
-			checkResult = 'The check failed. Try again.';
+			checkFailed = true;
 		}
 		checking = false;
 	}
@@ -123,8 +133,22 @@
 					<span class="grow">{isElectron ? 'Restart to update' : 'Reload to update'}<span class="hint">A new version is ready</span></span>
 				</button>
 			{:else}
-				<button type="button" class="row" onclick={checkVersion} disabled={checking}>
-					<span class="grow">{checking ? 'Checking…' : 'Check for updates'}<span class="hint" role="status">{checkResult}</span></span>
+				<button type="button" class="row update-row" onclick={checkVersion} disabled={checking || downloading}>
+					<span class="grow">
+						{downloading ? 'Downloading update' : 'Check for updates'}
+						<span class="hint" role="status">{updateError}</span>
+						{#if upToDate && !downloading && !updateError}<span class="sr-only" role="status">You have the latest version</span>{/if}
+					</span>
+					{#if percent}
+						<span class="hint">{percent}%</span>
+						<span class="bar" style:width="{percent}%" role="progressbar" aria-label="Update download" aria-valuenow={percent}></span>
+					{:else if checking || downloading}
+						<span class="bar sweep"></span>
+					{:else if upToDate && !updateError}
+						<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="22" height="22" aria-hidden="true">
+							<path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
+						</svg>
+					{/if}
 				</button>
 			{/if}
 		</section>
@@ -266,6 +290,69 @@
 		background: var(--surface-alt);
 		color: var(--text-primary);
 		font: inherit;
+	}
+
+	.update-row {
+		position: relative;
+		overflow: hidden;
+	}
+
+	.bar {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		height: 2px;
+		background: var(--accent);
+		transition: width 0.3s ease-out;
+	}
+
+	.sweep {
+		width: 40%;
+		background: linear-gradient(90deg, transparent, var(--accent-hover), transparent);
+		animation: sweep 1.1s ease-in-out infinite;
+	}
+
+	@keyframes sweep {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(250%);
+		}
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.tick {
+		color: var(--success-text);
+	}
+
+	.tick path {
+		stroke-dasharray: 1;
+		animation: draw 0.45s ease-out;
+	}
+
+	@keyframes draw {
+		from {
+			stroke-dashoffset: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.sweep {
+			width: 100%;
+			animation: none;
+		}
+
+		.tick path {
+			animation: none;
+		}
 	}
 
 	.sign-out {

@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { compareVersions } = require('./mac-update/version-compare.cjs');
 const { sha512Hex, buildSignedMessage, verifySignature } = require('./mac-update/verify.cjs');
 const { resolveBundlePaths } = require('./mac-update/bundle-path.cjs');
+const { readWithProgress } = require('./mac-update/download.cjs');
 
 const MANIFEST_URL =
 	'https://github.com/LhamacorpLabs/chat/releases/latest/download/latest-mac.json';
@@ -46,7 +47,16 @@ function archManifestKey() {
 	return process.arch === 'arm64' ? 'arm64' : 'x64';
 }
 
+// Resolves to false when the check or the download failed.
 async function checkForUpdate(mainWindow) {
+	let downloading = false;
+	const sendProgress = (percent) => mainWindow?.webContents.send('updater:progress', percent);
+	const fail = (message) => {
+		log(message);
+		if (downloading) sendProgress(null);
+		return false;
+	};
+
 	if (!app.isPackaged) return false;
 	if (state.checking) return false;
 	state.checking = true;
@@ -54,20 +64,18 @@ async function checkForUpdate(mainWindow) {
 	try {
 		const response = await fetch(MANIFEST_URL);
 		if (!response.ok) {
-			log(`Manifest fetch failed: HTTP ${response.status}`);
-			return false;
+			return fail(`Manifest fetch failed: HTTP ${response.status}`);
 		}
 
 		const manifest = await response.json();
 		const entry = manifest[archManifestKey()];
 		if (!entry) {
-			log(`No manifest entry for arch ${archManifestKey()}`);
-			return false;
+			return fail(`No manifest entry for arch ${archManifestKey()}`);
 		}
 
 		const currentVersion = app.getVersion();
 		if (compareVersions(currentVersion, manifest.version) >= 0) {
-			return false;
+			return true;
 		}
 
 		if (state.stagedVersion === manifest.version && state.stagedAppPath) {
@@ -82,21 +90,20 @@ async function checkForUpdate(mainWindow) {
 			fs.mkdirSync(writabilityProbe);
 			fs.rmSync(writabilityProbe, { recursive: true, force: true });
 		} catch (error) {
-			log(`Install location not writable, skipping update: ${error.message}`);
-			return false;
+			return fail(`Install location not writable, skipping update: ${error.message}`);
 		}
 
+		downloading = true;
+		sendProgress(0);
 		const zipResponse = await fetch(entry.url);
 		if (!zipResponse.ok) {
-			log(`Update download failed: HTTP ${zipResponse.status}`);
-			return false;
+			return fail(`Update download failed: HTTP ${zipResponse.status}`);
 		}
-		const zipBuffer = Buffer.from(await zipResponse.arrayBuffer());
+		const zipBuffer = await readWithProgress(zipResponse, sendProgress);
 
 		const actualSha512 = sha512Hex(zipBuffer);
 		if (actualSha512.toLowerCase() !== String(entry.sha512).toLowerCase()) {
-			log('Update download failed checksum verification');
-			return false;
+			return fail('Update download failed checksum verification');
 		}
 
 		const message = buildSignedMessage({
@@ -111,8 +118,7 @@ async function checkForUpdate(mainWindow) {
 				signatureBase64: entry.signature
 			})
 		) {
-			log('Update signature verification failed - refusing to install');
-			return false;
+			return fail('Update signature verification failed - refusing to install');
 		}
 
 		const stagingRoot = path.join(appsDir, '.chat-update-staging');
@@ -124,16 +130,14 @@ async function checkForUpdate(mainWindow) {
 
 		const extract = spawnSync('/usr/bin/ditto', ['-xk', zipPath, stagingRoot]);
 		if (extract.status !== 0) {
-			log(`ditto extraction failed: ${extract.stderr?.toString() ?? extract.status}`);
 			fs.rmSync(stagingRoot, { recursive: true, force: true });
-			return false;
+			return fail(`ditto extraction failed: ${extract.stderr?.toString() ?? extract.status}`);
 		}
 
 		const stagedAppPath = path.join(stagingRoot, appName);
 		if (!fs.existsSync(stagedAppPath)) {
-			log(`Extracted bundle not found at ${stagedAppPath}`);
 			fs.rmSync(stagingRoot, { recursive: true, force: true });
-			return false;
+			return fail(`Extracted bundle not found at ${stagedAppPath}`);
 		}
 
 		state.stagedVersion = manifest.version;
@@ -144,8 +148,7 @@ async function checkForUpdate(mainWindow) {
 		mainWindow?.webContents.send('updater:ready');
 		return true;
 	} catch (error) {
-		log(`Update check failed: ${error.message}`);
-		return false;
+		return fail(`Update check failed: ${error.message}`);
 	} finally {
 		state.checking = false;
 	}
