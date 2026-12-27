@@ -8,6 +8,8 @@
 	import { resolve } from '$app/paths';
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { metadataPollingService } from '$lib/services/metadataPolling';
+	import { syncPush } from '$lib/stores/push';
+	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { cleanupAllChatData, schedulePeriodicCleanup } from '$lib/utils/localStorageCleanup';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
@@ -131,6 +133,26 @@
 		if (!isSignedIn) return;
 		metadataPollingService.start();
 		return () => metadataPollingService.stop();
+	});
+
+	$effect(() => {
+		void $chatMuteStore;
+		if (!isSignedIn) return;
+		getValidToken().then((token) => {
+			if (token) syncPush(token);
+		});
+	});
+
+	$effect(() => {
+		if (!('serviceWorker' in navigator)) return;
+		function onMessage(event: MessageEvent) {
+			if (event.data?.type === 'open-chat' && typeof event.data.chatId === 'string') {
+				openChat(event.data.chatId);
+			}
+		}
+		navigator.serviceWorker.addEventListener('message', onMessage);
+		navigator.serviceWorker.startMessages();
+		return () => navigator.serviceWorker.removeEventListener('message', onMessage);
 	});
 
 	$effect(() => {

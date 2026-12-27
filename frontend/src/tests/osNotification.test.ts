@@ -4,6 +4,9 @@ import {
 	showMessageNotification,
 	cleanupAllNotifications
 } from '$lib/utils/osNotification';
+import { pushOn } from '$lib/stores/push';
+
+vi.mock('$app/env/public', () => ({ PUBLIC_CHAT_API_URL: '' }));
 
 class MockNotification {
 	static permission: NotificationPermission = 'granted';
@@ -130,5 +133,21 @@ describe('osNotification', () => {
 
 		expect(close).not.toHaveBeenCalled();
 		vi.useRealTimers();
+	});
+
+	it('leaves it to the service worker when push is on', async () => {
+		const create = vi.fn();
+		(globalThis as any).Notification = class {
+			static permission = 'granted';
+			constructor() {
+				create();
+			}
+		};
+		pushOn.set(true);
+
+		await showMessageNotification({ title: 'New message', body: 'Hi', chatId: 'c1' });
+
+		expect(create).not.toHaveBeenCalled();
+		pushOn.set(false);
 	});
 });
