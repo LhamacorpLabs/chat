@@ -14,13 +14,11 @@
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
 	import Rail from '$lib/components/Rail.svelte';
-	import AvatarModal from '$lib/components/AvatarModal.svelte';
 
 	let { children } = $props();
 
 	let showCreateModal = $state(false);
 	let showJoinModal = $state(false);
-	let showAvatarModal = $state(false);
 	let newChatName = $state('');
 	let invitationCode = $state('');
 	let isJoining = $state(false);
@@ -33,8 +31,6 @@
 		}
 	}
 	let selectedChatIndex = $state(-1);
-	let appVersion = $state('');
-	let isElectron = $state(typeof window !== 'undefined' && !!window.electronAPI);
 
 	// Whether the rail is expanded into the full chat list (desktop only -
 	// on mobile, visibility is still driven purely by the route, see
@@ -99,7 +95,6 @@
 
 	$effect(() => {
 		chatNotifications.initialize();
-		initializeAppVersion();
 
 		// Schedule periodic localStorage cleanup
 		schedulePeriodicCleanup();
@@ -224,14 +219,6 @@
 		joinError = null;
 	}
 
-	function initializeAppVersion() {
-		try {
-			appVersion = __APP_VERSION__;
-		} catch (error) {
-			console.error('Failed to get app version:', error);
-		}
-	}
-
 	$effect(() => {
 		function handleKeyDown(event: KeyboardEvent) {
 			const isModalOpen = showCreateModal || showJoinModal;
@@ -313,13 +300,10 @@
 				error={$chatStore.error}
 				{selectedChatIndex}
 				expanded={effectiveListOpen}
-				{appVersion}
-				showDownload={!isElectron}
 				onToggleExpanded={() => (listOpen = !listOpen)}
 				onSelectChat={openChat}
 				onOpenCreateModal={openCreateModal}
 				onOpenJoinModal={openJoinModal}
-				onOpenAvatarModal={() => (showAvatarModal = true)}
 				onLogout={() => logout()}
 				onRetry={retryFetchChats}
 			/>
@@ -328,8 +312,7 @@
 		<!-- Main column - the active route renders here. On desktop this
 		     sits beside the rail at all times; on mobile it only takes
 		     over the full screen while a chat is open (WhatsApp's mobile
-		     behavior), and the list route never shows it. Copyright,
-		     version and the download link live in the rail's account menu. -->
+		     behavior), and the list route never shows it. -->
 		<div class="shell-main">
 			{@render children()}
 		</div>
@@ -421,9 +404,6 @@
 					</div>
 				</form>
 			</Modal>
-		{/if}
-		{#if showAvatarModal}
-			<AvatarModal onClose={() => (showAvatarModal = false)} />
 		{/if}
 	</div>
 {:else}
