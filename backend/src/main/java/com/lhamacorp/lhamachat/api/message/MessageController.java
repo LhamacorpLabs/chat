@@ -5,7 +5,6 @@ import com.lhamacorp.lhamachat.service.message.FavoriteMessageService;
 import com.lhamacorp.lhamachat.service.message.MessageService;
 import com.lhamacorp.lhamachat.service.message.MqttPublisherService;
 import com.lhamacorp.lhamachat.service.message.ReactMessageService;
-import com.lhamacorp.lhamachat.service.push.PushService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,18 +22,15 @@ public class MessageController {
     private final FavoriteMessageService favoriteMessageService;
     private final ReactMessageService reactMessageService;
     private final MqttPublisherService mqttPublisher;
-    private final PushService pushService;
 
     public MessageController(MessageService messageService,
                              FavoriteMessageService favoriteMessageService,
                              ReactMessageService reactMessageService,
-                             MqttPublisherService mqttPublisher,
-                             PushService pushService) {
+                             MqttPublisherService mqttPublisher) {
         this.messageService = messageService;
         this.favoriteMessageService = favoriteMessageService;
         this.reactMessageService = reactMessageService;
         this.mqttPublisher = mqttPublisher;
-        this.pushService = pushService;
     }
 
     @GetMapping("{messageId}")
@@ -54,7 +50,6 @@ public class MessageController {
     public ResponseEntity<MessageResponse> save(@PathVariable String chatId, @RequestBody CreateMessageRequest request) {
         MessageResponse savedMessage = messageService.save(chatId, request.message());
         mqttPublisher.publish("chat/" + chatId + "/messages", savedMessage);
-        pushService.notifyNewMessage(savedMessage);
         return status(CREATED).body(savedMessage);
     }
 

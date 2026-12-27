@@ -9,7 +9,7 @@
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import { formatRelativeShort } from '$lib/utils/time';
 	import { debugPanelOpen, debugEnabled } from '$lib/stores/debugLog';
-	import type { PushStatus } from '$lib/stores/push';
+	import { requestNotificationPermission } from '$lib/utils/osNotification';
 
 	interface Props {
 		chats: Chat[];
@@ -21,8 +21,6 @@
 		expanded: boolean;
 		appVersion?: string;
 		showDownload?: boolean;
-		notifications?: PushStatus;
-		onToggleNotifications?: () => void;
 		onToggleExpanded: () => void;
 		onSelectChat: (id: string) => void;
 		onOpenCreateModal: () => void;
@@ -42,8 +40,6 @@
 		expanded,
 		appVersion = '',
 		showDownload = false,
-		notifications = 'unavailable',
-		onToggleNotifications,
 		onToggleExpanded,
 		onSelectChat,
 		onOpenCreateModal,
@@ -57,6 +53,13 @@
 	const accountName = $derived(username || '?');
 	// Release builds report a semver ("1.2.3" -> "v1.2.3"); dev builds a commit hash.
 	const versionLabel = $derived(/^\d/.test(appVersion) ? `v${appVersion}` : appVersion);
+
+	// Asked for from a button: iOS ignores a request that doesn't come from a tap.
+	let notificationPermission = $state(globalThis.Notification?.permission);
+
+	async function enableNotifications() {
+		notificationPermission = await requestNotificationPermission();
+	}
 
 	let query = $state('');
 	let themesOpen = $state(false);
@@ -151,12 +154,12 @@
 		</svg>
 		<span>Change profile picture</span>
 	</button>
-	{#if notifications !== 'unavailable'}
-		<button onclick={() => onToggleNotifications?.()} class="dropdown-item" type="button" disabled={notifications === 'blocked'}>
+	{#if notificationPermission}
+		<button onclick={enableNotifications} class="dropdown-item" type="button" disabled={notificationPermission !== 'default'}>
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true">
 				<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a2 2 0 003.4 0" />
 			</svg>
-			<span>{{ off: 'Enable notifications', on: 'Turn off notifications', blocked: 'Notifications blocked' }[notifications]}</span>
+			<span>{{ default: 'Enable notifications', granted: 'Notifications on', denied: 'Notifications blocked' }[notificationPermission]}</span>
 		</button>
 	{/if}
 	<button

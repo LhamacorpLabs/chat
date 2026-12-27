@@ -16,7 +16,6 @@ import {
 	getCachedRefreshToken
 } from '../utils/persistentStore';
 import { logDebugEvent } from './debugLog';
-import { disablePush } from './push';
 
 interface AuthState {
 	user: User | null;
@@ -78,8 +77,6 @@ export function logout() {
 	// Grab the refresh token before anything is cleared so the server can end
 	// the session too; otherwise a copied token would stay valid until it expires.
 	void endServerSession(getCachedRefreshToken());
-	// Whoever signed out must not keep getting notified on this device.
-	void disablePush(getStoredAuthData()?.token);
 
 	if (typeof localStorage !== 'undefined') {
 		localStorage.removeItem('auth_data');

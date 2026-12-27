@@ -24,16 +24,6 @@
 
 See [`frontend/README.md`](frontend/README.md) for keyboard shortcuts and chat commands.
 
-## Notifications
-
-The web app can notify while it is closed (Web Push). On iPhone and iPad (iOS 16.4+), add it to the
-Home Screen first, open it from there and choose **Enable notifications** in the account menu.
-
-The backend needs a VAPID key pair, generated once with `npx web-push generate-vapid-keys` and set as
-`push_public_key` and `push_private_key`. Without them the option is hidden. `push_subject` (a
-`mailto:` or `https:` contact for the push services) defaults to `https://chat.lhamacorp.com`.
-The backend must be able to reach the push services over HTTPS (such as `*.push.apple.com`).
-
 ## Development
 
 ```sh

@@ -23,11 +23,6 @@ clients:
 chat:
   encryption:
     master-key: ${chat_master_key:}
-  # Web Push notifications, off until both VAPID keys are set (`npx web-push generate-vapid-keys`).
-  push:
-    public-key: ${push_public_key:}
-    private-key: ${push_private_key:}
-    subject: ${push_subject:https://chat.lhamacorp.com}
 
 mqtt:
   broker: ${mqtt_broker:tcp://localhost:1883}
