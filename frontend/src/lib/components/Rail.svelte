@@ -10,6 +10,7 @@
 	import { formatRelativeShort } from '$lib/utils/time';
 	import { debugPanelOpen, debugEnabled } from '$lib/stores/debugLog';
 	import { requestNotificationPermission } from '$lib/utils/osNotification';
+	import { enablePush, pushOn } from '$lib/stores/push';
 
 	interface Props {
 		chats: Chat[];
@@ -56,8 +57,13 @@
 
 	let notificationPermission = $state(globalThis.Notification?.permission);
 
+	const canPush = typeof window !== 'undefined' && 'PushManager' in window;
+	const notificationsOn = $derived(notificationPermission === 'granted' && (!canPush || $pushOn));
+
 	async function enableNotifications() {
 		notificationPermission = await requestNotificationPermission();
+		const token = $authStore.token;
+		if (notificationPermission === 'granted' && token) await enablePush(token);
 	}
 
 	let query = $state('');
@@ -154,11 +160,11 @@
 		<span>Change profile picture</span>
 	</button>
 	{#if notificationPermission}
-		<button onclick={enableNotifications} class="dropdown-item" type="button" disabled={notificationPermission !== 'default'}>
+		<button onclick={enableNotifications} class="dropdown-item" type="button" disabled={notificationsOn || notificationPermission === 'denied'}>
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true">
 				<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a2 2 0 003.4 0" />
 			</svg>
-			<span>{{ default: 'Enable notifications', granted: 'Notifications on', denied: 'Notifications blocked' }[notificationPermission]}</span>
+			<span>{notificationsOn ? 'Notifications on' : notificationPermission === 'denied' ? 'Notifications blocked' : 'Enable notifications'}</span>
 		</button>
 	{/if}
 	<button

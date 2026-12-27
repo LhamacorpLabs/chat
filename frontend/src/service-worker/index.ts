@@ -44,6 +44,36 @@ self.addEventListener('fetch', (event) => {
 	}
 });
 
+self.addEventListener('push', (event) => {
+	event.waitUntil(showPush(event.data?.json()));
+});
+
+async function showPush(message?: { chatId: string; title: string; body: string }) {
+	if (!message) return;
+
+	await self.registration.showNotification(message.title, {
+		body: message.body,
+		icon: '/icons/icon-192.png',
+		tag: `chat-${message.chatId}`,
+		data: { chatId: message.chatId }
+	});
+}
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	event.waitUntil(openChat(event.notification.data?.chatId));
+});
+
+async function openChat(chatId?: string) {
+	const [client] = await self.clients.matchAll({ type: 'window' });
+	if (!client) {
+		await self.clients.openWindow(chatId ? `/chat/${encodeURIComponent(chatId)}` : '/');
+		return;
+	}
+	client.postMessage({ type: 'open-chat', chatId });
+	await client.focus();
+}
+
 // Content-hashed files never change.
 async function cacheFirst(request: Request): Promise<Response> {
 	const cache = await caches.open(CACHE);

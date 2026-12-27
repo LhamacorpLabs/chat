@@ -1,0 +1,114 @@
+package com.lhamacorp.lhamachat.service.push;
+
+import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
+import com.lhamacorp.lhamachat.context.UserContext;
+import com.lhamacorp.lhamachat.context.UserContextHolder;
+import com.lhamacorp.lhamachat.domain.chat.Chat;
+import com.lhamacorp.lhamachat.domain.chat.Member;
+import com.lhamacorp.lhamachat.domain.push.PushSubscription;
+import com.lhamacorp.lhamachat.exception.BadRequestException;
+import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
+import com.lhamacorp.lhamachat.repository.push.PushSubscriptionRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+class PushServiceTest {
+
+    private static final String ENDPOINT = "https://web.push.apple.com/abc";
+    private static final String P256DH = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    private static final String AUTH = "BTBZMqHH6r4Tts7J_aSIgg";
+
+    private final PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class);
+    private final ChatRepository chatRepository = mock(ChatRepository.class);
+    private final WebPushSender sender = mock(WebPushSender.class);
+    private final PushService service = new PushService(repository, chatRepository, sender, new ObjectMapper());
+
+    private final MessageResponse message =
+            new MessageResponse("m1", "c1", "u1", "alice", "secret text", Instant.now());
+
+    @BeforeEach
+    void setUp() {
+        UserContextHolder.set(new UserContext("u2", "bob", List.of()));
+        when(chatRepository.findById("c1")).thenReturn(Optional.of(new Chat("c1", "general",
+                List.of(new Member("u1", "alice"), new Member("u2", "bob")), "u1", Instant.now(), Instant.now(), null)));
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContextHolder.clear();
+    }
+
+    private static PushSubscription subscription(String endpoint, List<String> muted) {
+        return new PushSubscription(endpoint, "u2", P256DH, AUTH, muted, Instant.now());
+    }
+
+    @Test
+    void notifiesOtherMembersWithoutTheMessageText() throws Exception {
+        PushSubscription subscription = subscription(ENDPOINT, List.of());
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        service.deliver(message);
+
+        ArgumentCaptor<byte[]> payload = ArgumentCaptor.forClass(byte[].class);
+        verify(sender, timeout(1000)).send(eq(subscription), payload.capture());
+        String json = new String(payload.getValue());
+        assertTrue(json.contains("New message from alice"));
+        assertFalse(json.contains("secret text"));
+    }
+
+    @Test
+    void skipsDevicesThatMutedTheChat() throws Exception {
+        PushSubscription heard = subscription(ENDPOINT, List.of("other"));
+        when(repository.findByUserIdIn(List.of("u2")))
+                .thenReturn(List.of(subscription(ENDPOINT + "-muted", List.of("c1")), heard));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        service.deliver(message);
+
+        verify(sender, timeout(1000)).send(eq(heard), any());
+        verify(sender, after(100).times(1)).send(any(), any());
+    }
+
+    @Test
+    void forgetsExpiredSubscriptions() throws Exception {
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
+        when(sender.send(any(), any())).thenReturn(410);
+
+        service.deliver(message);
+
+        verify(repository, timeout(1000)).deleteById(ENDPOINT);
+    }
+
+    @Test
+    void savesSubscriptionsForTheCurrentUser() {
+        service.subscribe(ENDPOINT, P256DH, AUTH, null);
+
+        ArgumentCaptor<PushSubscription> saved = ArgumentCaptor.forClass(PushSubscription.class);
+        verify(repository).save(saved.capture());
+        assertEquals("u2", saved.getValue().userId());
+        assertEquals(List.of(), saved.getValue().mutedChatIds());
+    }
+
+    @Test
+    void rejectsEndpointsThatAreNotPushServices() {
+        for (String endpoint : new String[]{null, "http://web.push.apple.com/a", "https://localhost/a",
+                "https://evilpush.apple.com.example.com/a", "https://web.push.apple.com:8443/a",
+                "https://user@web.push.apple.com/a"}) {
+            assertThrows(BadRequestException.class, () -> service.subscribe(endpoint, P256DH, AUTH, null), endpoint);
+        }
+        verify(repository, never()).save(any());
+    }
+}
