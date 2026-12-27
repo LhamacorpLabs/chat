@@ -51,7 +51,7 @@ class PushServiceTest {
     }
 
     private static PushSubscription subscription(String endpoint, List<String> muted) {
-        return new PushSubscription(endpoint, "u2", P256DH, AUTH, muted, Instant.now());
+        return new PushSubscription(endpoint, "u2", P256DH, AUTH, muted, null, Instant.now());
     }
 
     @Test
@@ -88,6 +88,21 @@ class PushServiceTest {
     }
 
     @Test
+    void leavesTheTextOutWhenTheDeviceHidesIt() throws Exception {
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(
+                new PushSubscription(ENDPOINT, "u2", P256DH, AUTH, List.of(), true, Instant.now())));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        service.deliver(message);
+
+        ArgumentCaptor<byte[]> payload = ArgumentCaptor.forClass(byte[].class);
+        verify(sender, timeout(1000)).send(any(), payload.capture());
+        String json = new String(payload.getValue());
+        assertTrue(json.contains("New message from alice"), json);
+        assertFalse(json.contains("secret text"), json);
+    }
+
+    @Test
     void skipsDevicesThatMutedTheChat() throws Exception {
         PushSubscription heard = subscription(ENDPOINT, List.of("other"));
         when(repository.findByUserIdIn(List.of("u2")))
@@ -112,7 +127,7 @@ class PushServiceTest {
 
     @Test
     void savesSubscriptionsForTheCurrentUser() {
-        service.subscribe(ENDPOINT, P256DH, AUTH, null);
+        service.subscribe(ENDPOINT, P256DH, AUTH, null, null);
 
         ArgumentCaptor<PushSubscription> saved = ArgumentCaptor.forClass(PushSubscription.class);
         verify(repository).save(saved.capture());
@@ -125,7 +140,7 @@ class PushServiceTest {
         for (String endpoint : new String[]{null, "http://web.push.apple.com/a", "https://localhost/a",
                 "https://evilpush.apple.com.example.com/a", "https://web.push.apple.com:8443/a",
                 "https://user@web.push.apple.com/a"}) {
-            assertThrows(BadRequestException.class, () -> service.subscribe(endpoint, P256DH, AUTH, null), endpoint);
+            assertThrows(BadRequestException.class, () -> service.subscribe(endpoint, P256DH, AUTH, null, null), endpoint);
         }
         verify(repository, never()).save(any());
     }

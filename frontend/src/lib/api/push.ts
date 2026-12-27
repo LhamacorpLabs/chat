@@ -24,7 +24,7 @@ export async function fetchPushKey(token: string): Promise<string> {
 	return (await response.json()).publicKey;
 }
 
-export async function savePushSubscription(token: string, subscription: PushSubscription, mutedChatIds: string[]): Promise<void> {
+export async function savePushSubscription(token: string, subscription: PushSubscription, mutedChatIds: string[], hidePreview: boolean): Promise<void> {
 	const { endpoint, keys } = subscription.toJSON();
-	await pushFetch(token, 'subscriptions', 'PUT', { endpoint, keys, mutedChatIds });
+	await pushFetch(token, 'subscriptions', 'PUT', { endpoint, keys, mutedChatIds, hidePreview });
 }

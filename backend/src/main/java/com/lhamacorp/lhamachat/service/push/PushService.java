@@ -54,7 +54,7 @@ public class PushService {
         return sender.publicKey();
     }
 
-    public void subscribe(String endpoint, String p256dh, String auth, List<String> mutedChatIds) {
+    public void subscribe(String endpoint, String p256dh, String auth, List<String> mutedChatIds, Boolean hidePreview) {
         validateEndpoint(endpoint);
         validateKey(p256dh, 65);
         validateKey(auth, 16);
@@ -63,7 +63,7 @@ public class PushService {
             throw new BadRequestException("Too many muted chats");
         }
 
-        repository.save(new PushSubscription(endpoint, UserContextHolder.get().id(), p256dh, auth, muted, Instant.now()));
+        repository.save(new PushSubscription(endpoint, UserContextHolder.get().id(), p256dh, auth, muted, hidePreview, Instant.now()));
     }
 
     public void notifyNewMessage(MessageResponse message) {
@@ -84,17 +84,20 @@ public class PushService {
                 return;
             }
 
-            byte[] payload = objectMapper.writeValueAsBytes(Map.of(
-                    "chatId", chat.id(),
-                    "title", chat.name(),
-                    "body", preview(message)));
+            byte[] withText = payload(chat, preview(message));
+            byte[] withoutText = payload(chat, "New message from " + message.username());
 
             repository.findByUserIdIn(recipients).stream()
                     .filter(subscription -> !subscription.mutedChatIds().contains(chat.id()))
-                    .forEach(subscription -> executor.execute(() -> send(subscription, payload)));
+                    .forEach(subscription -> executor.execute(() -> send(subscription,
+                            Boolean.TRUE.equals(subscription.hidePreview()) ? withoutText : withText)));
         } catch (RuntimeException e) {
             log.error("Failed to notify chat {}", message.chatId(), e);
         }
+    }
+
+    private byte[] payload(Chat chat, String body) {
+        return objectMapper.writeValueAsBytes(Map.of("chatId", chat.id(), "title", chat.name(), "body", body));
     }
 
     private static String preview(MessageResponse message) {
