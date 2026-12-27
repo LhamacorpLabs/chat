@@ -55,7 +55,7 @@
 	// Release builds report a semver ("1.2.3" -> "v1.2.3"); dev builds a commit hash.
 	const versionLabel = $derived(/^\d/.test(appVersion) ? `v${appVersion}` : appVersion);
 
-	let notificationPermission = $state(globalThis.Notification?.permission);
+	let notificationPermission = $state(window.electronAPI ? undefined : globalThis.Notification?.permission);
 
 	const canPush = typeof window !== 'undefined' && 'PushManager' in window;
 	const notificationsOn = $derived(notificationPermission === 'granted' && (!canPush || $pushOn));
