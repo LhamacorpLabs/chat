@@ -1,8 +1,11 @@
-import { writable } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { fetchPushKey, savePushSubscription } from '../api/push';
 import { chatMuteStore } from './chatMute';
+import { loadPersisted, savePersisted } from '../utils/localJsonStore';
 
 export const pushOn = writable(false);
+export const showPreview = writable(loadPersisted('push-preview', true));
+showPreview.subscribe((value) => savePersisted('push-preview', value));
 
 let serverKey: string | null = null;
 
@@ -18,7 +21,7 @@ function decodeKey(key: string): Uint8Array<ArrayBuffer> {
 }
 
 async function save(token: string, subscription: PushSubscription): Promise<void> {
-	await savePushSubscription(token, subscription, chatMuteStore.getMutedChats());
+	await savePushSubscription(token, subscription, chatMuteStore.getMutedChats(), !get(showPreview));
 	pushOn.set(true);
 }
 

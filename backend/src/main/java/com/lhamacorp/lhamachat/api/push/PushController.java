@@ -14,7 +14,7 @@ public class PushController {
     public record Keys(String p256dh, String auth) {
     }
 
-    public record SubscribeRequest(String endpoint, Keys keys, List<String> mutedChatIds) {
+    public record SubscribeRequest(String endpoint, Keys keys, List<String> mutedChatIds, Boolean hidePreview) {
     }
 
     private final PushService service;
@@ -31,7 +31,7 @@ public class PushController {
     @PutMapping("subscriptions")
     public ResponseEntity<Void> subscribe(@RequestBody SubscribeRequest request) {
         Keys keys = request.keys() == null ? new Keys(null, null) : request.keys();
-        service.subscribe(request.endpoint(), keys.p256dh(), keys.auth(), request.mutedChatIds());
+        service.subscribe(request.endpoint(), keys.p256dh(), keys.auth(), request.mutedChatIds(), request.hidePreview());
         return ResponseEntity.noContent().build();
     }
 }

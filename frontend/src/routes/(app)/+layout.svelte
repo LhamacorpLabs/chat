@@ -8,7 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { metadataPollingService } from '$lib/services/metadataPolling';
-	import { syncPush } from '$lib/stores/push';
+	import { syncPush, showPreview } from '$lib/stores/push';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { cleanupAllChatData, schedulePeriodicCleanup } from '$lib/utils/localStorageCleanup';
 	import Modal from '$lib/components/ui/Modal.svelte';
@@ -57,6 +57,7 @@
 	// (list vs. conversation) and highlighting the open chat in the list.
 	let openChatId = $derived(page.params.chatId as string | undefined);
 	let isChatRoute = $derived(!!openChatId);
+	let isSubPage = $derived(isChatRoute || page.url.pathname === resolve('/(app)/settings'));
 
 	// On mobile there's no room for an icon-only rail, and the merged
 	// rail+list has no separate flyout to fall back on - so the rail is
@@ -137,6 +138,7 @@
 
 	$effect(() => {
 		void $chatMuteStore;
+		void $showPreview;
 		if (!isSignedIn) return;
 		getValidToken().then((token) => {
 			if (token) syncPush(token);
@@ -255,18 +257,18 @@
 				// ↑/↓/Enter browse the chat list only while no chat is open -
 				// inside a chat the same keys navigate messages (chat page).
 				case 'ArrowDown':
-					if (isChatRoute || chats.length === 0) break;
+					if (isSubPage || chats.length === 0) break;
 					event.preventDefault();
 					selectedChatIndex = Math.min(selectedChatIndex + 1, chats.length - 1);
 					break;
 				case 'ArrowUp':
-					if (isChatRoute || chats.length === 0) break;
+					if (isSubPage || chats.length === 0) break;
 					event.preventDefault();
 					selectedChatIndex =
 						selectedChatIndex < 0 ? chats.length - 1 : Math.max(selectedChatIndex - 1, 0);
 					break;
 				case 'Enter': {
-					if (isChatRoute) break;
+					if (isSubPage) break;
 					// Let a focused button/link handle its own Enter.
 					const focused = document.activeElement;
 					if (focused instanceof HTMLButtonElement || focused instanceof HTMLAnchorElement) break;
@@ -277,12 +279,12 @@
 					break;
 				}
 				case 'c':
-					if (isChatRoute) break;
+					if (isSubPage) break;
 					event.preventDefault();
 					openCreateModal();
 					break;
 				case 'j':
-					if (isChatRoute) break;
+					if (isSubPage) break;
 					event.preventDefault();
 					openJoinModal();
 					break;
@@ -298,7 +300,7 @@
 </script>
 
 {#if $authStore.user}
-	<div class="app-shell" class:chat-open={isChatRoute}>
+	<div class="app-shell" class:chat-open={isSubPage}>
 		<!-- The rail spans the full window height and IS the chat list
 		     (expanded in place, or collapsed to an avatar stack) - see
 		     Rail.svelte. -->

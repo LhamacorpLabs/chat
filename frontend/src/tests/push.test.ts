@@ -27,7 +27,7 @@ describe('push notifications', () => {
 
 		await enablePush('token');
 		expect(pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]) });
-		expect(api.savePushSubscription).toHaveBeenCalledWith('token', subscription, []);
+		expect(api.savePushSubscription).toHaveBeenCalledWith('token', subscription, [], false);
 		expect(get(pushOn)).toBe(true);
 
 		pushManager.getSubscription.mockResolvedValue(subscription);

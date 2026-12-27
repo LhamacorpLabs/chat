@@ -13,6 +13,7 @@ public record PushSubscription(
         String p256dh,
         String auth,
         List<String> mutedChatIds,
+        Boolean hidePreview,
         Instant updatedAt
 ) {
 }
