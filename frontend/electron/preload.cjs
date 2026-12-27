@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 		quitAndInstall: () => ipcRenderer.invoke('updater:quit-and-install'),
 		onReady: (callback) => {
 			ipcRenderer.on('updater:ready', () => callback());
+		},
+		onProgress: (callback) => {
+			ipcRenderer.on('updater:progress', (_event, percent) => callback(percent));
 		}
 	}
 });

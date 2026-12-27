@@ -32,6 +32,7 @@ declare global {
 				check: () => Promise<boolean>;
 				quitAndInstall: () => Promise<void>;
 				onReady: (callback: () => void) => void;
+				onProgress: (callback: (percent: number | null) => void) => void;
 			};
 		};
 	}
