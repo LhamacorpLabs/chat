@@ -9,6 +9,7 @@
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import { formatRelativeShort } from '$lib/utils/time';
 	import { debugPanelOpen, debugEnabled } from '$lib/stores/debugLog';
+	import { requestNotificationPermission } from '$lib/utils/osNotification';
 
 	interface Props {
 		chats: Chat[];
@@ -52,6 +53,12 @@
 	const accountName = $derived(username || '?');
 	// Release builds report a semver ("1.2.3" -> "v1.2.3"); dev builds a commit hash.
 	const versionLabel = $derived(/^\d/.test(appVersion) ? `v${appVersion}` : appVersion);
+
+	let notificationPermission = $state(globalThis.Notification?.permission);
+
+	async function enableNotifications() {
+		notificationPermission = await requestNotificationPermission();
+	}
 
 	let query = $state('');
 	let themesOpen = $state(false);
@@ -146,6 +153,14 @@
 		</svg>
 		<span>Change profile picture</span>
 	</button>
+	{#if notificationPermission}
+		<button onclick={enableNotifications} class="dropdown-item" type="button" disabled={notificationPermission !== 'default'}>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true">
+				<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a2 2 0 003.4 0" />
+			</svg>
+			<span>{{ default: 'Enable notifications', granted: 'Notifications on', denied: 'Notifications blocked' }[notificationPermission]}</span>
+		</button>
+	{/if}
 	<button
 		onclick={() => (themesOpen = !themesOpen)}
 		class="dropdown-item"

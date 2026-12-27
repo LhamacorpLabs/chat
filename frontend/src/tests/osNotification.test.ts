@@ -117,4 +117,18 @@ describe('osNotification', () => {
 
 		expect(instances.length).toBe(0);
 	});
+
+	it('leaves the notification up until the user deals with it', async () => {
+		vi.useFakeTimers();
+		const close = vi.fn();
+		(globalThis as any).Notification = class extends MockNotification {
+			close = close;
+		};
+
+		await showMessageNotification({ title: 'New message', body: 'Hi', chatId: 'c1' });
+		vi.advanceTimersByTime(60_000);
+
+		expect(close).not.toHaveBeenCalled();
+		vi.useRealTimers();
+	});
 });

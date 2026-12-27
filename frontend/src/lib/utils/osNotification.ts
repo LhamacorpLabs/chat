@@ -66,12 +66,7 @@ export async function showMessageNotification(options: NotificationOptions): Pro
 
 		activeNotifications.set(notificationTag, notification);
 
-		const timeoutId = setTimeout(() => {
-			cleanupNotification(notificationTag);
-		}, 5000);
-
 		notification.onclick = () => {
-			clearTimeout(timeoutId);
 			window.focus();
 
 			const currentPath = window.location.pathname;
@@ -85,12 +80,10 @@ export async function showMessageNotification(options: NotificationOptions): Pro
 		};
 
 		notification.onclose = () => {
-			clearTimeout(timeoutId);
 			activeNotifications.delete(notificationTag);
 		};
 
 		notification.onerror = (error) => {
-			clearTimeout(timeoutId);
 			console.error('Notification error:', error);
 			cleanupNotification(notificationTag);
 		};
