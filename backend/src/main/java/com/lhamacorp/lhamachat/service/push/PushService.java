@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 @Service
 public class PushService {
@@ -29,6 +30,7 @@ public class PushService {
 
     private static final int MAX_ENDPOINT_LENGTH = 2048;
     private static final int MAX_MUTED_CHATS = 500;
+    private static final int MAX_PREVIEW_LENGTH = 100;
     private static final List<String> PUSH_HOSTS = List.of(
             "push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com");
 
@@ -85,7 +87,7 @@ public class PushService {
             byte[] payload = objectMapper.writeValueAsBytes(Map.of(
                     "chatId", chat.id(),
                     "title", chat.name(),
-                    "body", "New message from " + message.username()));
+                    "body", preview(message)));
 
             repository.findByUserIdIn(recipients).stream()
                     .filter(subscription -> !subscription.mutedChatIds().contains(chat.id()))
@@ -93,6 +95,20 @@ public class PushService {
         } catch (RuntimeException e) {
             log.error("Failed to notify chat {}", message.chatId(), e);
         }
+    }
+
+    private static String preview(MessageResponse message) {
+        String text = message.message().lines()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.startsWith("reply:") && !line.startsWith("image:"))
+                .collect(Collectors.joining(" "));
+        if (text.isEmpty()) {
+            return message.username() + " sent an image";
+        }
+        if (text.codePointCount(0, text.length()) > MAX_PREVIEW_LENGTH) {
+            text = text.substring(0, text.offsetByCodePoints(0, MAX_PREVIEW_LENGTH)) + "…";
+        }
+        return message.username() + ": " + text;
     }
 
     private void send(PushSubscription subscription, byte[] payload) {
