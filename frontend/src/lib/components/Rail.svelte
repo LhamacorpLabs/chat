@@ -54,7 +54,6 @@
 	// Release builds report a semver ("1.2.3" -> "v1.2.3"); dev builds a commit hash.
 	const versionLabel = $derived(/^\d/.test(appVersion) ? `v${appVersion}` : appVersion);
 
-	// Asked for from a button: iOS ignores a request that doesn't come from a tap.
 	let notificationPermission = $state(globalThis.Notification?.permission);
 
 	async function enableNotifications() {
