@@ -9,6 +9,7 @@
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import { formatRelativeShort } from '$lib/utils/time';
 	import { debugPanelOpen, debugEnabled } from '$lib/stores/debugLog';
+	import type { PushStatus } from '$lib/stores/push';
 
 	interface Props {
 		chats: Chat[];
@@ -20,6 +21,8 @@
 		expanded: boolean;
 		appVersion?: string;
 		showDownload?: boolean;
+		notifications?: PushStatus;
+		onToggleNotifications?: () => void;
 		onToggleExpanded: () => void;
 		onSelectChat: (id: string) => void;
 		onOpenCreateModal: () => void;
@@ -39,6 +42,8 @@
 		expanded,
 		appVersion = '',
 		showDownload = false,
+		notifications = 'unavailable',
+		onToggleNotifications,
 		onToggleExpanded,
 		onSelectChat,
 		onOpenCreateModal,
@@ -146,6 +151,14 @@
 		</svg>
 		<span>Change profile picture</span>
 	</button>
+	{#if notifications !== 'unavailable'}
+		<button onclick={() => onToggleNotifications?.()} class="dropdown-item" type="button" disabled={notifications === 'blocked'}>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true">
+				<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a2 2 0 003.4 0" />
+			</svg>
+			<span>{{ off: 'Enable notifications', on: 'Turn off notifications', blocked: 'Notifications blocked' }[notifications]}</span>
+		</button>
+	{/if}
 	<button
 		onclick={() => (themesOpen = !themesOpen)}
 		class="dropdown-item"

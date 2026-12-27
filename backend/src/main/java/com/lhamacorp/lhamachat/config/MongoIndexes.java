@@ -6,6 +6,7 @@ import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
 import com.lhamacorp.lhamachat.domain.message.Message;
 import com.lhamacorp.lhamachat.domain.message.ReactMessage;
+import com.lhamacorp.lhamachat.domain.push.PushSubscription;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -45,6 +46,8 @@ public class MongoIndexes {
         ensure(Invitation.class, new Index().on("chatId", ASC).on("status", ASC));
 
         ensure(Image.class, new Index().on("chatId", ASC).on("messageId", ASC));
+
+        ensure(PushSubscription.class, new Index().on("userId", ASC));
 
         ensure(Chat.class, new Index().on("members", ASC));
     }

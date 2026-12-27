@@ -6,6 +6,9 @@
  * Chromium and implements the same API without any extra plugin.
  */
 
+import { get } from 'svelte/store';
+import { pushStatus } from '../stores/push';
+
 const activeNotifications = new Map<string, Notification>();
 
 interface NotificationOptions {
@@ -41,6 +44,9 @@ function cleanupNotification(notificationTag: string) {
 }
 
 export async function showMessageNotification(options: NotificationOptions): Promise<void> {
+	// The service worker already shows one for the same message.
+	if (get(pushStatus) === 'on') return;
+
 	const permission = await requestNotificationPermission();
 	if (permission !== 'granted') {
 		console.warn('Notification permission denied');

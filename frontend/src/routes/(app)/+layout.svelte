@@ -8,6 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { metadataPollingService } from '$lib/services/metadataPolling';
+	import { pushStatus, syncPush, enablePush, disablePush, watchMutedChats } from '$lib/stores/push';
 	import { cleanupAllChatData, schedulePeriodicCleanup } from '$lib/utils/localStorageCleanup';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
@@ -132,6 +133,35 @@
 		metadataPollingService.start();
 		return () => metadataPollingService.stop();
 	});
+
+	$effect(() => {
+		if (!isSignedIn) return;
+		getValidToken().then((token) => {
+			if (token) syncPush(token);
+		});
+		return watchMutedChats(getValidToken);
+	});
+
+	// A tapped notification asks an open app to show its chat.
+	$effect(() => {
+		if (!('serviceWorker' in navigator)) return;
+		function onMessage(event: MessageEvent) {
+			if (event.data?.type === 'open-chat' && typeof event.data.chatId === 'string') {
+				openChat(event.data.chatId);
+			}
+		}
+		navigator.serviceWorker.addEventListener('message', onMessage);
+		navigator.serviceWorker.startMessages();
+		return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+	});
+
+	// No await before enablePush: it needs to run within the tap.
+	function toggleNotifications() {
+		const token = $authStore.token;
+		if (!token) return;
+		if ($pushStatus === 'on') disablePush(token);
+		else enablePush(token);
+	}
 
 	$effect(() => {
 		if (isSignedIn && $chatStore.chats.length > 0) {
@@ -291,6 +321,8 @@
 				expanded={effectiveListOpen}
 				{appVersion}
 				showDownload={!isElectron}
+				notifications={$pushStatus}
+				onToggleNotifications={toggleNotifications}
 				onToggleExpanded={() => (listOpen = !listOpen)}
 				onSelectChat={openChat}
 				onOpenCreateModal={openCreateModal}
