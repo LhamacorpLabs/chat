@@ -55,7 +55,7 @@ class PushServiceTest {
     }
 
     @Test
-    void notifiesOtherMembersWithoutTheMessageText() throws Exception {
+    void notifiesOtherMembersWithAPreview() throws Exception {
         PushSubscription subscription = subscription(ENDPOINT, List.of());
         when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription));
         when(sender.send(any(), any())).thenReturn(201);
@@ -65,8 +65,26 @@ class PushServiceTest {
         ArgumentCaptor<byte[]> payload = ArgumentCaptor.forClass(byte[].class);
         verify(sender, timeout(1000)).send(eq(subscription), payload.capture());
         String json = new String(payload.getValue());
-        assertTrue(json.contains("New message from alice"));
-        assertFalse(json.contains("secret text"));
+        assertTrue(json.contains("alice: secret text"), json);
+    }
+
+    @Test
+    void previewsOnlyTheStartOfTheText() throws Exception {
+        assertEquals("alice: hi there", bodyFor("reply:m0\nhi\nthere\nimage:i1"));
+        assertEquals("alice sent an image", bodyFor("image:i1"));
+        assertEquals("alice: " + "😀".repeat(100) + "…", bodyFor("😀".repeat(101)));
+    }
+
+    private String bodyFor(String content) throws Exception {
+        reset(sender);
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        service.deliver(new MessageResponse("m1", "c1", "u1", "alice", content, Instant.now()));
+
+        ArgumentCaptor<byte[]> payload = ArgumentCaptor.forClass(byte[].class);
+        verify(sender, timeout(1000)).send(any(), payload.capture());
+        return new ObjectMapper().readTree(payload.getValue()).get("body").asString();
     }
 
     @Test
