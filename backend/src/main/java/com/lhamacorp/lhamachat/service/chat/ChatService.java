@@ -13,6 +13,7 @@ import com.lhamacorp.lhamachat.repository.image.ImageRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
+import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.service.invitation.InvitationService;
 import org.springframework.stereotype.Service;
 
@@ -34,19 +35,22 @@ public class ChatService {
     private final ReactMessageRepository reactRepository;
     private final FavoriteMessageRepository favoriteRepository;
     private final ImageRepository imageRepository;
+    private final ReadPositionRepository readPositionRepository;
 
     public ChatService(ChatRepository repository,
                        MessageRepository messageRepository,
                        InvitationService invitationService,
                        ReactMessageRepository reactRepository,
                        FavoriteMessageRepository favoriteRepository,
-                       ImageRepository imageRepository) {
+                       ImageRepository imageRepository,
+                       ReadPositionRepository readPositionRepository) {
         this.repository = repository;
         this.messageRepository = messageRepository;
         this.invitationService = invitationService;
         this.reactRepository = reactRepository;
         this.favoriteRepository = favoriteRepository;
         this.imageRepository = imageRepository;
+        this.readPositionRepository = readPositionRepository;
     }
 
     public List<Chat> get() {
@@ -118,6 +122,7 @@ public class ChatService {
         reactRepository.deleteByChatId(chatId);
         favoriteRepository.deleteByChatId(chatId);
         invitationService.deleteForChat(chatId);
+        readPositionRepository.deleteByChatId(chatId);
         messageRepository.deleteByChatId(chatId);
         repository.deleteById(chatId);
     }

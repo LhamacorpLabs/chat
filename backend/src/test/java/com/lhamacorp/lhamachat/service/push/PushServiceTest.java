@@ -9,15 +9,18 @@ import com.lhamacorp.lhamachat.domain.push.PushSubscription;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.push.PushSubscriptionRepository;
+import com.lhamacorp.lhamachat.service.presence.PresenceService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,7 +36,9 @@ class PushServiceTest {
     private final PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class);
     private final ChatRepository chatRepository = mock(ChatRepository.class);
     private final WebPushSender sender = mock(WebPushSender.class);
-    private final PushService service = new PushService(repository, chatRepository, sender, new ObjectMapper());
+    private final PresenceService presence = mock(PresenceService.class);
+    private final PushService service = new PushService(repository, chatRepository, sender, new ObjectMapper(),
+            presence, Duration.ofMillis(200));
 
     private final MessageResponse message =
             new MessageResponse("m1", "c1", "u1", "alice", "secret text", Instant.now());
@@ -113,6 +118,27 @@ class PushServiceTest {
 
         verify(sender, timeout(1000)).send(eq(heard), any());
         verify(sender, after(100).times(1)).send(any(), any());
+    }
+
+    @Test
+    void skipsUsersWhoAreCaughtUp() throws Exception {
+        when(presence.caughtUp("c1", List.of("u2"), message.createdAt())).thenReturn(Set.of("u2"));
+
+        service.deliver(message);
+
+        verify(repository, never()).findByUserIdIn(any());
+        verify(sender, after(100).never()).send(any(), any());
+    }
+
+    @Test
+    void waitsBeforePushingANewMessage() throws Exception {
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        service.notifyNewMessage(message);
+
+        verify(presence, after(100).never()).caughtUp(any(), any(), any());
+        verify(sender, timeout(1000)).send(any(), any());
     }
 
     @Test

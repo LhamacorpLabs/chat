@@ -8,6 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { metadataPollingService } from '$lib/services/metadataPolling';
+	import { startPresence } from '$lib/services/presence';
 	import { syncPush, showPreview } from '$lib/stores/push';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { cleanupAllChatData, schedulePeriodicCleanup } from '$lib/utils/localStorageCleanup';
@@ -129,6 +130,11 @@
 		if (!isSignedIn) return;
 		metadataPollingService.start();
 		return () => metadataPollingService.stop();
+	});
+
+	$effect(() => {
+		if (!isSignedIn) return;
+		return startPresence(getValidToken);
 	});
 
 	$effect(() => {

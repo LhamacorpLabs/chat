@@ -27,6 +27,8 @@
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { playNotificationSound, isWindowFocused } from '$lib/utils/notificationSound';
 	import { showMessageNotification } from '$lib/utils/osNotification';
+	import { isAtScreen } from '$lib/services/presence';
+	import { sendRead } from '$lib/api/presence';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { hasReplyOrImages, formatMessageContent, parseMessageContent } from '$lib/utils/messageContent';
 	import ReplyPreview from '$lib/components/ReplyPreview.svelte';
@@ -511,9 +513,13 @@
 			const { lastMessageAt } = await fetchChatMetadata(token, chatId);
 			if (lastMessageAt) {
 				chatNotifications.markChatAsRead(chatId, lastMessageAt);
+				// The server only hears about it if someone was there to see it.
+				if (isAtScreen()) {
+					await sendRead(token, chatId, lastMessageAt);
+				}
 			}
 		} catch (error) {
-			console.warn('Failed to fetch chat metadata for read status:', error);
+			console.warn('Failed to update read status:', error);
 		}
 	}
 

@@ -4,11 +4,15 @@ import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.Message;
+import com.lhamacorp.lhamachat.domain.presence.ActiveDevice;
+import com.lhamacorp.lhamachat.domain.presence.ReadPosition;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.invitation.InvitationRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
+import com.lhamacorp.lhamachat.repository.presence.ActiveDeviceRepository;
+import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.support.MongoTestDatabase;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -21,6 +25,7 @@ import org.springframework.data.mongodb.repository.config.EnableMongoRepositorie
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -86,5 +91,31 @@ class RepositoryWiringTest {
         context.getBean(FavoriteMessageRepository.class).deleteByChatId("c2");
         messages.deleteByChatId("c2");
         assertEquals(List.of("m2"), messages.findAll().stream().map(Message::id).toList());
+    }
+
+    @Test
+    void readPositionsOnlyMoveForward() {
+        ReadPositionRepository positions = context.getBean(ReadPositionRepository.class);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        positions.advance("c3", "alice", now);
+        positions.advance("c3", "alice", now.minusSeconds(60));
+
+        assertEquals(new ReadPosition("c3:alice", "c3", "alice", now),
+                positions.findById("c3:alice").orElseThrow());
+        positions.deleteByChatId("c3");
+        assertEquals(0, positions.count());
+    }
+
+    @Test
+    void findsOnlyRecentlyActiveDevices() {
+        ActiveDeviceRepository devices = context.getBean(ActiveDeviceRepository.class);
+        Instant now = Instant.now();
+        devices.save(new ActiveDevice("alice:d1", "alice", now));
+        devices.save(new ActiveDevice("bob:d1", "bob", now.minusSeconds(600)));
+
+        assertEquals(List.of("alice:d1"), devices
+                .findByUserIdInAndActiveAtGreaterThan(List.of("alice", "bob"), now.minusSeconds(60))
+                .stream().map(ActiveDevice::id).toList());
     }
 }

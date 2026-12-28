@@ -10,6 +10,7 @@ import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.image.ImageRepository;
+import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
 import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
@@ -51,13 +52,16 @@ class ChatServiceTest {
     @Mock
     private ImageRepository imageRepository;
 
+    @Mock
+    private ReadPositionRepository readPositionRepository;
+
     private ChatService chatService;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
         chatService = new ChatService(chatRepository, messageRepository, invitationService,
-                reactRepository, favoriteRepository, imageRepository);
+                reactRepository, favoriteRepository, imageRepository, readPositionRepository);
     }
 
     @Test
