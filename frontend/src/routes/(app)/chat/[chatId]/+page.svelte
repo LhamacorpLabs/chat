@@ -509,13 +509,15 @@
 
 	// Marks this chat read up to its latest message, so it doesn't show as unread.
 	async function markCurrentChatRead(token: string) {
+		// The user may switch chats while this waits for the server.
+		const id = chatId;
 		try {
-			const { lastMessageAt } = await fetchChatMetadata(token, chatId);
+			const { lastMessageAt } = await fetchChatMetadata(token, id);
 			if (lastMessageAt) {
-				chatNotifications.markChatAsRead(chatId, lastMessageAt);
+				chatNotifications.markChatAsRead(id, lastMessageAt);
 				// The server only hears about it if someone was there to see it.
-				if (isAtScreen()) {
-					await sendRead(token, chatId, lastMessageAt);
+				if (id === chatId && isAtScreen()) {
+					await sendRead(token, id, lastMessageAt);
 				}
 			}
 		} catch (error) {

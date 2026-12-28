@@ -142,6 +142,19 @@ class PushServiceTest {
     }
 
     @Test
+    void pushesWaitingMessagesBeforeShuttingDown() throws Exception {
+        PushService slow = new PushService(repository, chatRepository, sender, new ObjectMapper(),
+                presence, Duration.ofMinutes(1));
+        when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
+        when(sender.send(any(), any())).thenReturn(201);
+
+        slow.notifyNewMessage(message);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), slow::shutdown);
+
+        verify(sender).send(any(), any());
+    }
+
+    @Test
     void forgetsExpiredSubscriptions() throws Exception {
         when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
         when(sender.send(any(), any())).thenReturn(410);

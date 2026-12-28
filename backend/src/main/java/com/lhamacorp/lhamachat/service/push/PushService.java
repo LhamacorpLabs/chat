@@ -23,9 +23,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -46,7 +46,8 @@ public class PushService {
     private final ObjectMapper objectMapper;
     private final PresenceService presence;
     private final Duration delay;
-    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    private final CountDownLatch stopping = new CountDownLatch(1);
+    private final ExecutorService waiting = Executors.newVirtualThreadPerTaskExecutor();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public PushService(PushSubscriptionRepository repository,
@@ -81,7 +82,14 @@ public class PushService {
 
     /** Waits before pushing, so a message that is read right away doesn't ring other devices. */
     public void notifyNewMessage(MessageResponse message) {
-        scheduler.schedule(() -> executor.execute(() -> deliver(message)), delay.toMillis(), TimeUnit.MILLISECONDS);
+        waiting.execute(() -> {
+            try {
+                stopping.await(delay.toMillis(), TimeUnit.MILLISECONDS);
+                deliver(message);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
     }
 
     void deliver(MessageResponse message) {
@@ -174,11 +182,11 @@ public class PushService {
         throw new BadRequestException("Invalid push key");
     }
 
+    // Messages still waiting out their delay are pushed right away, before the app stops.
     @PreDestroy
-    void shutdown() throws InterruptedException {
-        // Pushes still waiting out their delay are sent before the app stops.
-        scheduler.shutdown();
-        scheduler.awaitTermination(delay.toMillis() + 1000, TimeUnit.MILLISECONDS);
-        executor.shutdown();
+    void shutdown() {
+        stopping.countDown();
+        waiting.close();
+        executor.close();
     }
 }
