@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { updated } from '$app/state';
 	import { authStore, logout } from '$lib/stores/auth';
@@ -54,6 +55,19 @@
 	const username = $derived($authStore.user?.username ?? '');
 	const mutedChats = $derived($chatStore.chats.filter((chat) => $chatMuteStore.mutedChats[chat.id]));
 
+	// Where closing returns to: the page this one was opened from, if it was opened from the app.
+	let openedFromApp = false;
+	afterNavigate(({ from }) => {
+		openedFromApp = !!from;
+	});
+
+	function closeOnEscape(event: KeyboardEvent) {
+		// An open dialog takes the key for itself.
+		if (event.key !== 'Escape' || event.defaultPrevented || showAvatarModal) return;
+		if (openedFromApp) history.back();
+		else goto(resolve('/(app)'));
+	}
+
 	async function togglePush() {
 		if ($pushOn) return disablePush();
 		permission = await requestNotificationPermission();
@@ -61,6 +75,8 @@
 		if (permission === 'granted' && token) await enablePush(token);
 	}
 </script>
+
+<svelte:window onkeydown={closeOnEscape} />
 
 <div class="settings">
 	<div class="content">
