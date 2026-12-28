@@ -8,19 +8,25 @@ import com.lhamacorp.lhamachat.domain.push.PushSubscription;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.push.PushSubscriptionRepository;
+import com.lhamacorp.lhamachat.service.presence.PresenceService;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
@@ -38,16 +44,24 @@ public class PushService {
     private final ChatRepository chatRepository;
     private final WebPushSender sender;
     private final ObjectMapper objectMapper;
+    private final PresenceService presence;
+    private final Duration delay;
+    private final CountDownLatch stopping = new CountDownLatch(1);
+    private final ExecutorService waiting = Executors.newVirtualThreadPerTaskExecutor();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public PushService(PushSubscriptionRepository repository,
                        ChatRepository chatRepository,
                        WebPushSender sender,
-                       ObjectMapper objectMapper) {
+                       ObjectMapper objectMapper,
+                       PresenceService presence,
+                       @Value("${chat.push.delay:10s}") Duration delay) {
         this.repository = repository;
         this.chatRepository = chatRepository;
         this.sender = sender;
         this.objectMapper = objectMapper;
+        this.presence = presence;
+        this.delay = delay;
     }
 
     public String publicKey() {
@@ -66,8 +80,16 @@ public class PushService {
         repository.save(new PushSubscription(endpoint, UserContextHolder.get().id(), p256dh, auth, muted, hidePreview, Instant.now()));
     }
 
+    /** Waits before pushing, so a message that is read right away doesn't ring other devices. */
     public void notifyNewMessage(MessageResponse message) {
-        executor.execute(() -> deliver(message));
+        waiting.execute(() -> {
+            try {
+                stopping.await(delay.toMillis(), TimeUnit.MILLISECONDS);
+                deliver(message);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
     }
 
     void deliver(MessageResponse message) {
@@ -83,11 +105,16 @@ public class PushService {
             if (recipients.isEmpty()) {
                 return;
             }
+            Set<String> caughtUp = presence.caughtUp(chat.id(), recipients, message.createdAt());
+            List<String> behind = recipients.stream().filter(id -> !caughtUp.contains(id)).toList();
+            if (behind.isEmpty()) {
+                return;
+            }
 
             byte[] withText = payload(chat, preview(message));
             byte[] withoutText = payload(chat, "New message from " + message.username());
 
-            repository.findByUserIdIn(recipients).stream()
+            repository.findByUserIdIn(behind).stream()
                     .filter(subscription -> !subscription.mutedChatIds().contains(chat.id()))
                     .forEach(subscription -> executor.execute(() -> send(subscription,
                             Boolean.TRUE.equals(subscription.hidePreview()) ? withoutText : withText)));
@@ -155,8 +182,11 @@ public class PushService {
         throw new BadRequestException("Invalid push key");
     }
 
+    // Messages still waiting out their delay are pushed right away, before the app stops.
     @PreDestroy
     void shutdown() {
-        executor.shutdown();
+        stopping.countDown();
+        waiting.close();
+        executor.close();
     }
 }

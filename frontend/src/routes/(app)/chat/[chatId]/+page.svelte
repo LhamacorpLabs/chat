@@ -27,6 +27,8 @@
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { playNotificationSound, isWindowFocused } from '$lib/utils/notificationSound';
 	import { showMessageNotification } from '$lib/utils/osNotification';
+	import { isAtScreen } from '$lib/services/presence';
+	import { sendRead } from '$lib/api/presence';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { hasReplyOrImages, formatMessageContent, parseMessageContent } from '$lib/utils/messageContent';
 	import ReplyPreview from '$lib/components/ReplyPreview.svelte';
@@ -507,13 +509,19 @@
 
 	// Marks this chat read up to its latest message, so it doesn't show as unread.
 	async function markCurrentChatRead(token: string) {
+		// The user may switch chats while this waits for the server.
+		const id = chatId;
 		try {
-			const { lastMessageAt } = await fetchChatMetadata(token, chatId);
+			const { lastMessageAt } = await fetchChatMetadata(token, id);
 			if (lastMessageAt) {
-				chatNotifications.markChatAsRead(chatId, lastMessageAt);
+				chatNotifications.markChatAsRead(id, lastMessageAt);
+				// The server only hears about it if someone was there to see it.
+				if (id === chatId && isAtScreen()) {
+					await sendRead(token, id, lastMessageAt);
+				}
 			}
 		} catch (error) {
-			console.warn('Failed to fetch chat metadata for read status:', error);
+			console.warn('Failed to update read status:', error);
 		}
 	}
 

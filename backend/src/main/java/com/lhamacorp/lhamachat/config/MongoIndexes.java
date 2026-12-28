@@ -6,6 +6,8 @@ import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
 import com.lhamacorp.lhamachat.domain.message.Message;
 import com.lhamacorp.lhamachat.domain.message.ReactMessage;
+import com.lhamacorp.lhamachat.domain.presence.ActiveDevice;
+import com.lhamacorp.lhamachat.domain.presence.ReadPosition;
 import com.lhamacorp.lhamachat.domain.push.PushSubscription;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +16,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.index.Index;
 import org.springframework.stereotype.Component;
+
+import java.time.Duration;
 
 import static org.springframework.data.domain.Sort.Direction.ASC;
 
@@ -48,6 +52,11 @@ public class MongoIndexes {
         ensure(Image.class, new Index().on("chatId", ASC).on("messageId", ASC));
 
         ensure(PushSubscription.class, new Index().on("userId", ASC));
+
+        ensure(ReadPosition.class, new Index().on("chatId", ASC));
+        ensure(ActiveDevice.class, new Index().on("userId", ASC));
+        // Devices that stopped sending heartbeats without saying so are cleared out.
+        ensure(ActiveDevice.class, new Index().on("activeAt", ASC).expire(Duration.ofHours(1)));
 
         ensure(Chat.class, new Index().on("members", ASC));
     }
