@@ -12,6 +12,7 @@
 	import { resolve } from '$app/paths';
 	import { authStore } from '$lib/stores/auth';
 	import { chatStore } from '$lib/stores/chat';
+	import { isMobileScreen, openChat } from '$lib/utils/navigation';
 
 	// With a single chat there is nothing to choose, so open it straight away -
 	// but only once, so the user can still navigate back to this page.
@@ -19,7 +20,9 @@
 		const { chats, isLoading } = $chatStore;
 		if (!isLoading && chats.length === 1 && !autoOpened) {
 			autoOpened = true;
-			goto(resolve('/(app)/chat/[chatId]', { chatId: chats[0].id }), { replaceState: true });
+			// On phones the list stays behind the chat; elsewhere it is already in view.
+			if (isMobileScreen()) openChat(chats[0].id);
+			else goto(resolve('/(app)/chat/[chatId]', { chatId: chats[0].id }), { replaceState: true });
 		}
 	});
 

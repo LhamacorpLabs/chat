@@ -9,6 +9,7 @@
 	import { chatNotifications } from '$lib/stores/chatNotifications';
 	import { metadataPollingService } from '$lib/services/metadataPolling';
 	import { startPresence } from '$lib/services/presence';
+	import { openChat, ensureListBehind } from '$lib/utils/navigation';
 	import { syncPush, showPreview } from '$lib/stores/push';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { cleanupAllChatData, schedulePeriodicCleanup } from '$lib/utils/localStorageCleanup';
@@ -137,6 +138,14 @@
 		return startPresence(getValidToken);
 	});
 
+	// Only for the page the app was opened on.
+	let checkedHistory = false;
+	$effect(() => {
+		if (!isSignedIn || checkedHistory) return;
+		checkedHistory = true;
+		untrack(ensureListBehind);
+	});
+
 	$effect(() => {
 		void $chatMuteStore;
 		void $showPreview;
@@ -186,10 +195,6 @@
 	function closeCreateModal() {
 		showCreateModal = false;
 		newChatName = '';
-	}
-
-	function openChat(chatId: string) {
-		goto(resolve('/(app)/chat/[chatId]', { chatId }));
 	}
 
 	async function handleJoinChat() {

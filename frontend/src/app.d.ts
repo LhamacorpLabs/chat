@@ -5,7 +5,10 @@ declare global {
 		// interface Error {}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** The chat list is the previous history entry. */
+			listBehind?: boolean;
+		}
 		// interface Platform {}
 	}
 

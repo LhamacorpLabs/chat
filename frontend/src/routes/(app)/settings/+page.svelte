@@ -64,8 +64,12 @@
 	function closeOnEscape(event: KeyboardEvent) {
 		// An open dialog takes the key for itself.
 		if (event.key !== 'Escape' || event.defaultPrevented || showAvatarModal) return;
+		close();
+	}
+
+	function close() {
 		if (openedFromApp) history.back();
-		else goto(resolve('/(app)'));
+		else goto(resolve('/(app)'), { replaceState: true });
 	}
 
 	async function togglePush() {
@@ -81,7 +85,7 @@
 <div class="settings">
 	<div class="content">
 		<header>
-			<a href={resolve('/(app)')} class="back" aria-label="Back to chats">
+			<a href={resolve('/(app)')} class="back" aria-label="Back to chats" onclick={(e) => { e.preventDefault(); close(); }}>
 				<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
 			</a>
 			<h1>Settings</h1>

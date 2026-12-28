@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { authStore, getValidToken } from '$lib/stores/auth';
@@ -28,6 +27,7 @@
 	import { playNotificationSound, isWindowFocused } from '$lib/utils/notificationSound';
 	import { showMessageNotification } from '$lib/utils/osNotification';
 	import { isAtScreen } from '$lib/services/presence';
+	import { goToList } from '$lib/utils/navigation';
 	import { sendRead } from '$lib/api/presence';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { hasReplyOrImages, formatMessageContent, parseMessageContent } from '$lib/utils/messageContent';
@@ -242,7 +242,7 @@
 			chatSeenInList = id;
 		} else if (chatSeenInList === id && !$chatStore.isLoading) {
 			chatSeenInList = null;
-			goto(resolve('/(app)'), { replaceState: true });
+			goToList();
 		}
 	});
 
@@ -798,7 +798,7 @@
 
 
 	function goBack() {
-		goto(resolve('/(app)'));
+		goToList();
 	}
 
 	async function handleSendMessage() {
@@ -1212,7 +1212,7 @@
 		const success = await deleteChat(token, chatId);
 		if (success) {
 			showDeleteModal = false;
-			goto(resolve('/(app)'));
+			goToList();
 		}
 	}
 
@@ -1226,7 +1226,7 @@
 		isLeaving = false;
 		if (success) {
 			showLeaveModal = false;
-			goto(resolve('/(app)'));
+			goToList();
 		}
 	}
 
