@@ -5,6 +5,7 @@
 	import { authStore, getValidToken } from '$lib/stores/auth';
 	import { chatStore, deleteChat, leaveChat } from '$lib/stores/chat';
 	import { mqttService } from '$lib/stores/mqtt';
+	import { fetchSince, mergeMessages } from '$lib/messages';
 	import { TYPING_TTL_MS, activeTypers, pruneTypers, shouldSendTyping, type TypingExpiries } from '$lib/typing';
 	import { fetchMessagesPaginated, sendMessage, createInvitation, fetchChatMetadata, deleteMessage, uploadImage, toggleMessageFavorite, fetchFavoriteMessages, reactToMessage, fetchMultipleMessageReactions } from '$lib/api/chat';
 	import type { Message, Chat, PagedMessageResponse } from '$lib/types/chat';
@@ -196,11 +197,14 @@
 		}
 	}
 
-	async function fetchLatestPage(token: string) {
-		const page = await fetchMessagesPaginated(token, chatId, PAGE_SIZE);
-		const latest = page.messages.reverse();
-		const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, latest.map(m => m.id));
-		return { page, messages: mergeMessagesWithPerMessageReactions(latest, reactionsByMessage, memberNames) };
+	async function withReactions(token: string, id: string, list: Message[]) {
+		const reactionsByMessage = await fetchMultipleMessageReactions(token, id, list.map(m => m.id));
+		return mergeMessagesWithPerMessageReactions(list, reactionsByMessage, memberNames);
+	}
+
+	async function fetchLatestPage(token: string, id: string) {
+		const page = await fetchMessagesPaginated(token, id, PAGE_SIZE);
+		return { page, messages: await withReactions(token, id, page.messages.reverse()) };
 	}
 
 	// Only signing in/out should (re)load the chat, not a token rotation: the
@@ -214,6 +218,10 @@
 			// The loaders read $authStore synchronously - keep those reads from
 			// becoming dependencies of this effect.
 			untrack(() => {
+				// Loading merges into the list, so the previous chat's messages have to go first.
+				messages = [];
+				nextCursor = null;
+				hasMoreMessages = false;
 				loadMemberColors();
 				shouldUseColors = shouldUseMemberColors(currentChat.members);
 				if (shouldUseColors) {
@@ -396,7 +404,7 @@
 			if (!token) return;
 
 			mqttService.ensureConnected();
-			await refreshLatestMessages();
+			await catchUpMessages();
 
 			await markCurrentChatRead(token);
 		}
@@ -415,7 +423,7 @@
 				if (!token) return;
 
 				mqttService.ensureConnected();
-				await refreshLatestMessages();
+				await catchUpMessages();
 
 				await markCurrentChatRead(token);
 			} else {
@@ -462,7 +470,7 @@
 	function connectMqtt() {
 		const token = $authStore.token;
 		if (!token) return;
-		mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleRealtimeMessage);
+		mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleRealtimeMessage, catchUpMessages);
 		mqttTypingUnsubscribe = mqttService.subscribeToTyping(chatId, handleTypingEvent);
 		mqttService.connect(token).catch(error => console.error('Failed to connect MQTT:', error));
 	}
@@ -526,8 +534,11 @@
 	}
 
 	function handleNewMessage(newMsg: Message) {
+		// The same message can be delivered twice, or already have been fetched.
+		const isKnown = messages.some(m => m.id === newMsg.id);
 		const shouldFollow = wasAtBottom();
-		messages = [...messages, newMsg];
+		messages = mergeMessages(messages, [newMsg]);
+		if (isKnown) return;
 
 		if (shouldFollow) {
 			isPinnedToBottom = true;
@@ -579,12 +590,15 @@
 		const token = $authStore.token;
 		if (!token || !$authStore.user) return;
 
+		const id = chatId;
 		isLoading = true;
 		error = null;
 
 		try {
-			const latest = await fetchLatestPage(token);
-			messages = latest.messages;
+			const latest = await fetchLatestPage(token, id);
+			if (id !== chatId) return;
+			// Realtime messages may have arrived while this was loading.
+			messages = mergeMessages(messages, latest.messages);
 			nextCursor = latest.page.nextCursor;
 			hasMoreMessages = latest.page.hasMore;
 
@@ -609,30 +623,49 @@
 		}
 	}
 
-	async function refreshLatestMessages() {
+	// Fetches whatever was sent while this client wasn't receiving: after (re)subscribing,
+	// and when the window is looked at again.
+	async function catchUpMessages() {
 		const token = $authStore.token;
 		if (!token || !$authStore.user) return;
+		const id = chatId;
 
 		try {
-			const latest = await fetchLatestPage(token);
+			const newest = messages.at(-1);
+			const missed = newest
+				? await fetchSince(newest, cursor => fetchMessagesPaginated(token, id, PAGE_SIZE, undefined, cursor))
+				: null;
+			// With nothing to start from, or too much missed, take the latest page instead.
+			const latest = missed ? null : await fetchLatestPage(token, id);
+			const fetched = latest ? latest.messages : await withReactions(token, id, missed!);
+			if (id !== chatId) return;
+
 			const existingIds = new Set(messages.map(m => m.id));
-			const newMessages = latest.messages.filter(m => !existingIds.has(m.id));
+			const added = fetched.filter(m => !existingIds.has(m.id)).length;
+			const shouldFollow = wasAtBottom();
+			// A latest page that doesn't reach what's loaded would leave a hole, so it replaces it.
+			const hasGap = !!latest && latest.page.hasMore && !latest.messages.some(m => existingIds.has(m.id));
+			messages = mergeMessages(hasGap ? [] : messages, fetched);
+			if (latest && (hasGap || !newest)) {
+				nextCursor = latest.page.nextCursor;
+				hasMoreMessages = latest.page.hasMore;
+			}
+			if (added === 0) return;
+			cleanupMessages();
 
-			if (newMessages.length > 0) {
-				const shouldFollow = wasAtBottom();
-
-				messages = [...messages, ...newMessages];
-				cleanupMessages();
-
-				if (shouldFollow) {
-					isPinnedToBottom = true;
-					scrollToBottom();
-				} else {
-					newMessagesBelowCount += newMessages.length;
-				}
+			// With nothing loaded before, this is the first load and nothing counts as new.
+			if (shouldFollow || !newest) {
+				isPinnedToBottom = true;
+				scrollToBottom();
+			} else {
+				newMessagesBelowCount += added;
+			}
+			// Marking read on the first load would lose loadMessages' first unread position.
+			if (newest && isAtScreen()) {
+				await markCurrentChatRead(token);
 			}
 		} catch (err) {
-			console.warn('Failed to refresh messages on focus:', err);
+			console.warn('Failed to catch up on messages:', err);
 		}
 	}
 
@@ -761,22 +794,24 @@
 		const token = $authStore.token;
 		if (!token || !nextCursor || isLoadingMore) return;
 
+		const id = chatId;
 		isLoadingMore = true;
 		isPinnedToBottom = false;
 
 		try {
 			const response: PagedMessageResponse = await fetchMessagesPaginated(
 				token,
-				chatId,
+				id,
 				PAGE_SIZE,
 				nextCursor
 			);
+			if (id !== chatId) return;
 
 			const olderMessages = response.messages.reverse();
 			const prevScrollHeight = chatContent.scrollHeight;
 			const prevScrollTop = chatContent.scrollTop;
 
-			messages = [...olderMessages, ...messages];
+			messages = mergeMessages(messages, olderMessages);
 			nextCursor = response.nextCursor;
 			hasMoreMessages = response.hasMore;
 

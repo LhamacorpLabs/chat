@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
+import static com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid;
 import static java.time.Instant.now;
 
 @Service
@@ -112,7 +112,7 @@ public class MessageService {
         Chat chat = chatService.validateChatMembership(chatId, userId);
 
         Instant now = now();
-        Message saved = repository.save(new Message(getUlid().toString(), chatId, userId, encryptService.encryptMessage(message, chatId), now));
+        Message saved = repository.save(new Message(getMonotonicUlid().toString(), chatId, userId, encryptService.encryptMessage(message, chatId), now));
         imageService.attach(message, chatId, saved.id(), userId);
         chatService.updateLastMessage(chatId, now);
 

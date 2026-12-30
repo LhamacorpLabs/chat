@@ -23,6 +23,7 @@ export const mqttStore = writable<MqttConnection>({
 class MqttService {
     private client: MqttClient | null = null;
     private messageHandlers: Map<string, (message: Message) => void> = new Map();
+    private subscribedHandlers: Map<string, () => void> = new Map();
     private typingHandlers: Map<string, (username: string) => void> = new Map();
     private subscribedTopics: Set<string> = new Set();
     private pendingConnect: Promise<void> | null = null;
@@ -130,6 +131,7 @@ class MqttService {
             this.client.end();
             this.client = null;
             this.messageHandlers.clear();
+            this.subscribedHandlers.clear();
             this.typingHandlers.clear();
             this.subscribedTopics.clear();
         }
@@ -149,18 +151,21 @@ class MqttService {
         this.idleTimer = setTimeout(() => this.disconnect(), IDLE_DISCONNECT_MS);
     }
 
-    subscribeToChat(chatId: string, onMessage: (message: Message) => void): () => void {
+    // onSubscribed runs each time the subscription takes effect (first connect and every
+    // reconnect), so the caller can fetch whatever was sent while it wasn't listening.
+    subscribeToChat(chatId: string, onMessage: (message: Message) => void, onSubscribed?: () => void): () => void {
         const topic = `chat/${chatId}/messages`;
         this.clearIdleTimer();
         this.messageHandlers.set(chatId, onMessage);
+        if (onSubscribed) this.subscribedHandlers.set(chatId, onSubscribed);
 
         if (this.client?.connected) {
-            this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
+            this.subscribeToMessages(chatId);
         }
 
         return () => {
             this.messageHandlers.delete(chatId);
+            this.subscribedHandlers.delete(chatId);
             if (this.client?.connected) {
                 this.client.unsubscribe(topic);
             }
@@ -204,10 +209,16 @@ class MqttService {
         }
 
         for (const [chatId] of this.messageHandlers) {
-            const topic = `chat/${chatId}/messages`;
-            this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
+            this.subscribeToMessages(chatId);
         }
+    }
+
+    private subscribeToMessages(chatId: string) {
+        const topic = `chat/${chatId}/messages`;
+        this.client?.subscribe(topic, { qos: 1 }, (err) => {
+            if (!err) this.subscribedHandlers.get(chatId)?.();
+        });
+        this.subscribedTopics.add(topic);
     }
 
     ensureConnected(): boolean {
