@@ -1,100 +1,22 @@
 <script lang="ts">
-	import type { ImageAttachment } from '../types/chat';
-	import { getImage } from '../api/chat';
-	import { authStore } from '../stores/auth';
-	import MediaLightbox from './ui/MediaLightbox.svelte';
-	import { imageSrc } from '../utils/imageSrc';
-	import LoadingSpinner from './ui/LoadingSpinner.svelte';
+	import type { LoadedImage } from '../types/chat';
 
 	interface Props {
-		attachment: ImageAttachment;
-		isLoading?: boolean;
+		image: LoadedImage;
 		/** Fill the parent box (grid tile) and crop to cover, instead of natural sizing. */
 		fill?: boolean;
-		/** Open handler supplied by a parent that shows all of a message's images in one lightbox. */
-		onOpen?: () => void;
+		onOpen: () => void;
 	}
 
-	let { attachment, isLoading = false, fill = false, onOpen }: Props = $props();
-
-	let imageLoaded = $state(false);
-	let imageError = $state(false);
-	let fullImageData = $state<ImageAttachment | null>(null);
-	let showLightbox = $state(false);
-
-	// Load full image data if not already present
-	async function loadFullImage() {
-		if (!$authStore.token || attachment.content || fullImageData) return;
-
-		try {
-			isLoading = true;
-			const imageData = await getImage($authStore.token, attachment.id);
-			fullImageData = imageData;
-			imageLoaded = true;
-		} catch (error) {
-			console.error('Failed to load image:', error);
-			imageError = true;
-		} finally {
-			isLoading = false;
-		}
-	}
-
-	// Determine the image source
-	$effect(() => {
-		if (attachment.content) {
-			// Image content already loaded
-			imageLoaded = true;
-		} else if (!fullImageData && !isLoading && !imageError) {
-			// Load image on component mount
-			loadFullImage();
-		}
-	});
-
-	function getImageSrc(): string {
-		return imageSrc(fullImageData ?? attachment);
-	}
-
-	function openLightbox() {
-		if (onOpen) {
-			onOpen();
-			return;
-		}
-		showLightbox = true;
-	}
+	let { image, fill = false, onOpen }: Props = $props();
 </script>
 
 <div class="message-image-container" class:fill>
-	{#if imageError}
-		<div class="image-error">
-			<span class="error-icon">🖼️</span>
-			<span class="error-text">Failed to load image</span>
-			<span class="filename">{attachment.metadata.filename}</span>
-		</div>
-	{:else if isLoading || !imageLoaded}
-		<div class="image-loading">
-			<LoadingSpinner size="sm" />
-			<span class="loading-text">Loading image...</span>
-			<span class="filename">{attachment.metadata.filename}</span>
-		</div>
-	{:else}
-		<button class="image-wrapper" class:fill onclick={openLightbox} type="button">
-			<img
-				src={getImageSrc()}
-				alt={attachment.metadata.filename}
-				class="message-image"
-				loading="lazy"
-			/>
-			<div class="image-overlay">
-			</div>
-		</button>
-	{/if}
+	<button class="image-wrapper" class:fill onclick={onOpen} type="button">
+		<img src={image.src} alt={image.filename} class="message-image" loading="lazy" />
+		<div class="image-overlay"></div>
+	</button>
 </div>
-
-{#if showLightbox}
-	<MediaLightbox
-		items={[{ src: getImageSrc(), alt: attachment.metadata.filename, filename: attachment.metadata.filename }]}
-		onClose={() => showLightbox = false} />
-{/if}
 
 <style>
 	.message-image-container {
@@ -140,14 +62,6 @@
 		max-height: none;
 	}
 
-	.message-image-container.fill .image-loading,
-	.message-image-container.fill .image-error {
-		height: 100%;
-		max-width: none;
-		justify-content: center;
-		box-sizing: border-box;
-	}
-
 	.message-image {
 		width: 100%;
 		height: auto;
@@ -172,35 +86,6 @@
 
 	.image-wrapper:hover .image-overlay {
 		opacity: 1;
-	}
-
-	.image-loading, .image-error {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		padding: 16px;
-		background: var(--surface-hover);
-		border-radius: var(--radius-sm);
-		border: 1px dashed var(--border);
-		max-width: 200px;
-	}
-
-	.error-icon {
-		font-size: 24px;
-		margin-bottom: 8px;
-	}
-
-	.loading-text, .error-text {
-		font-size: 12px;
-		color: var(--text-secondary);
-		margin-bottom: 4px;
-	}
-
-	.filename {
-		font-size: 11px;
-		color: var(--text-muted);
-		text-align: center;
-		word-break: break-all;
 	}
 
 	/* Mobile adjustments */

@@ -19,7 +19,7 @@ public class ImageRepositoryCustomImpl implements ImageRepositoryCustom {
     public void attach(String imageId, String chatId, String messageId, String userId) {
         mongo.updateFirst(
                 Query.query(where("_id").is(imageId).and("createdBy").is(userId).and("chatId").is(null)),
-                new Update().set("chatId", chatId).set("messageId", messageId),
+                new Update().set("chatId", chatId).set("messageId", messageId).unset("unusedSince"),
                 Image.class);
     }
 

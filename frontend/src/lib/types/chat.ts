@@ -21,18 +21,10 @@ export interface CreateChatRequest {
 
 export type ChatsResponse = Chat[];
 
-// Image attachment types
-export interface ImageMetadata {
-	ContentType: string;
-	filename: string;
-}
-
-export interface ImageAttachment {
+export interface LoadedImage {
 	id: string;
-	content?: string; // base64 content (optional, loaded on demand)
-	metadata: ImageMetadata;
-	createdBy: string;
-	createdAt: string;
+	src: string; // Data URL
+	filename: string;
 }
 
 // Reaction related types
@@ -56,7 +48,6 @@ export interface Message {
 	userId: string;
 	username: string;
 	message: string;
-	images?: ImageAttachment[]; // Optional array of image attachments
 	reactions: Record<string, ReactionType>; // By user id
 	createdAt: string;
 }

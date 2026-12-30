@@ -4,20 +4,24 @@ import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import com.lhamacorp.lhamachat.service.image.ImageProcessor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,9 +35,12 @@ class ImageProcessorTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
 
-        String result = processor.validateAndProcess(png(out.toByteArray()));
+        ImageProcessor.Processed result = processor.process(png(out.toByteArray()));
 
-        assertFalse(result.isBlank());
+        assertEquals("image/png", result.contentType());
+        BufferedImage stored = decode(result);
+        assertEquals(64, stored.getWidth());
+        assertEquals(32, stored.getHeight());
     }
 
     @Test
@@ -43,7 +50,7 @@ class ImageProcessorTest {
         assertTrue(bomb.length < 200);
 
         ContentTooLargeException e = assertThrows(ContentTooLargeException.class,
-                () -> processor.validateAndProcess(png(bomb)));
+                () -> processor.process(png(bomb)));
         assertTrue(e.getMessage().contains("too large"), e.getMessage());
     }
 
@@ -51,7 +58,7 @@ class ImageProcessorTest {
     void rejectsImageOverPixelBudgetWithinSideLimit() throws Exception {
         // Each side is under the limit, but the total pixel count is not.
         assertThrows(ContentTooLargeException.class,
-                () -> processor.validateAndProcess(png(pngWithHeader(10_000, 10_000))));
+                () -> processor.process(png(pngWithHeader(10_000, 10_000))));
     }
 
     @Test
@@ -100,12 +107,120 @@ class ImageProcessorTest {
     @Test
     void rejectsCorruptImageAsBadRequest() {
         byte[] truncatedPng = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13};
-        assertThrows(BadRequestException.class, () -> processor.validateAndProcess(png(truncatedPng)));
+        assertThrows(BadRequestException.class, () -> processor.process(png(truncatedPng)));
     }
 
     @Test
     void rejectsUnsupportedTypeAsBadRequest() {
         MockMultipartFile text = new MockMultipartFile("file", "a.png", "image/png", "hello".getBytes(StandardCharsets.UTF_8));
-        assertThrows(BadRequestException.class, () -> processor.validateAndProcess(text));
+        assertThrows(BadRequestException.class, () -> processor.process(text));
+    }
+
+    // An 80x40 picture, red on the left and blue on the right half, green in the bottom left corner,
+    // saved the way a camera held in each of the eight ways would.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
+    void turnsPhotosUpright(int orientation) throws Exception {
+        BufferedImage upright = new BufferedImage(80, 40, BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 80; x++) {
+            for (int y = 0; y < 40; y++) {
+                upright.setRGB(x, y, x < 40 ? (y < 20 ? 0xff0000 : 0x00ff00) : 0x0000ff);
+            }
+        }
+        boolean sideways = orientation >= 5;
+        BufferedImage saved = new BufferedImage(sideways ? 40 : 80, sideways ? 80 : 40, BufferedImage.TYPE_INT_RGB);
+        for (int column = 0; column < saved.getWidth(); column++) {
+            for (int row = 0; row < saved.getHeight(); row++) {
+                // The Exif standard says at which side of the picture row 0 and column 0 are.
+                int along = sideways ? row : column;
+                int down = sideways ? column : row;
+                boolean fromRight = orientation == 2 || orientation == 3 || orientation == 6 || orientation == 7;
+                boolean fromBottom = orientation == 3 || orientation == 4 || orientation == 7 || orientation == 8;
+                saved.setRGB(column, row, upright.getRGB(fromRight ? 79 - along : along, fromBottom ? 39 - down : down));
+            }
+        }
+
+        BufferedImage result = decode(processor.process(png(jpeg(saved, orientation))));
+
+        assertEquals(80, result.getWidth());
+        assertEquals(40, result.getHeight());
+        assertColor(0xff0000, result.getRGB(15, 8));
+        assertColor(0x00ff00, result.getRGB(15, 32));
+        assertColor(0x0000ff, result.getRGB(65, 20));
+    }
+
+    @Test
+    void shrinksWideAndTallImages() throws Exception {
+        BufferedImage wide = decode(processor.process(png(encode(new BufferedImage(3840, 1000, BufferedImage.TYPE_INT_RGB), "png"))));
+        assertEquals(1920, wide.getWidth());
+        assertEquals(500, wide.getHeight());
+
+        BufferedImage tall = decode(processor.process(png(encode(new BufferedImage(1000, 10_000, BufferedImage.TYPE_INT_RGB), "png"))));
+        assertEquals(800, tall.getWidth());
+        assertEquals(8000, tall.getHeight());
+    }
+
+    @Test
+    void rejectsWhatIsTooLargeToStore() throws Exception {
+        // Noise doesn't compress. The app never gets here: it can't upload this much.
+        BufferedImage noise = new BufferedImage(1920, 3000, BufferedImage.TYPE_INT_RGB);
+        Random random = new Random(1);
+        for (int x = 0; x < noise.getWidth(); x++) {
+            for (int y = 0; y < noise.getHeight(); y++) {
+                noise.setRGB(x, y, random.nextInt());
+            }
+        }
+        byte[] png = encode(noise, "png");
+        assertThrows(ContentTooLargeException.class, () -> processor.process(png(png)));
+    }
+
+    @Test
+    void keepsGifsAsTheyAre() throws Exception {
+        byte[] gif = encode(new BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB), "gif");
+
+        ImageProcessor.Processed result = processor.process(png(gif));
+
+        assertEquals("image/gif", result.contentType());
+        assertArrayEquals(gif, result.content());
+    }
+
+    @Test
+    void rejectsGifsWithAHugeCanvas() throws Exception {
+        byte[] gif = encode(new BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB), "gif");
+        gif[7] = (byte) 0xff;
+        gif[9] = (byte) 0xff;
+        assertThrows(ContentTooLargeException.class, () -> processor.process(png(gif)));
+    }
+
+    private static BufferedImage decode(ImageProcessor.Processed image) throws Exception {
+        return ImageIO.read(new ByteArrayInputStream(image.content()));
+    }
+
+    private static byte[] encode(BufferedImage image, String format) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, format, out));
+        return out.toByteArray();
+    }
+
+    /** A JPEG with an Exif block that has just the orientation. */
+    private static byte[] jpeg(BufferedImage image, int orientation) throws Exception {
+        byte[] plain = encode(image, "jpeg");
+        ByteBuffer exif = ByteBuffer.allocate(36);
+        exif.put((byte) 0xff).put((byte) 0xe1).putShort((short) 34).put("Exif\0\0MM".getBytes(StandardCharsets.US_ASCII));
+        exif.putShort((short) 42).putInt(8).putShort((short) 1);
+        exif.putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) orientation).putShort((short) 0);
+        exif.putInt(0);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(plain, 0, 2);
+        out.write(exif.array());
+        out.write(plain, 2, plain.length - 2);
+        return out.toByteArray();
+    }
+
+    private static void assertColor(int expected, int actual) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            assertEquals(expected >> shift & 0xff, actual >> shift & 0xff, 40);
+        }
     }
 }

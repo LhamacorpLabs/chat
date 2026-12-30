@@ -42,6 +42,8 @@ public class MongoIndexes {
         ensure(Invitation.class, new Index().on("chatId", ASC).on("status", ASC));
 
         ensure(Image.class, new Index().on("chatId", ASC).on("messageId", ASC));
+        // Uploads whose message was never sent. Sending it removes the field.
+        ensure(Image.class, new Index().on("unusedSince", ASC).expire(Duration.ofDays(1)));
 
         ensure(PushSubscription.class, new Index().on("userId", ASC));
 

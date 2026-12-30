@@ -156,14 +156,19 @@ describe('Chat API - Reading messages', () => {
 });
 
 describe('Chat API - Image cache', () => {
-	const image = (id: string) => ({ id, content: 'base64', metadata: {} });
+	const response = (name = 'a.png') => ({
+		ok: true,
+		headers: new Headers({ 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(name)}` }),
+		blob: async () => new Blob(['hi'], { type: 'image/png' })
+	}) as unknown as Response;
+	const image = (id: string) => ({ id, src: 'data:image/png;base64,aGk=', filename: 'a.png' });
 
 	beforeEach(() => {
 		clearImageCache();
 	});
 
 	it('downloads an image once and reuses it', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+		vi.spyOn(global, 'fetch').mockResolvedValue(response());
 
 		const first = await getImage('token', 'img-1');
 		const second = await getImage('token', 'img-1');
@@ -172,8 +177,14 @@ describe('Chat API - Image cache', () => {
 		expect(second).toBe(first);
 	});
 
+	it('gets the content and the original name from the response', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValue(response('férias; 1.png'));
+
+		expect(await getImage('token', 'img-1')).toEqual({ ...image('img-1'), filename: 'férias; 1.png' });
+	});
+
 	it('shares one request between callers that ask at the same time', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+		vi.spyOn(global, 'fetch').mockResolvedValue(response());
 
 		await Promise.all([getImage('token', 'img-1'), getImage('token', 'img-1')]);
 
@@ -183,7 +194,7 @@ describe('Chat API - Image cache', () => {
 	it('does not keep failed requests, so the next call retries', async () => {
 		vi.spyOn(global, 'fetch')
 			.mockResolvedValueOnce({ ok: false, status: 404 } as Response)
-			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
+			.mockResolvedValueOnce(response());
 
 		await expect(getImage('token', 'img-1')).rejects.toThrow();
 		await expect(getImage('token', 'img-1')).resolves.toEqual(image('img-1'));
@@ -191,7 +202,7 @@ describe('Chat API - Image cache', () => {
 	});
 
 	it('downloads again after the cache is cleared (sign-out)', async () => {
-		vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, json: () => Promise.resolve(image('img-1')) }) as Response);
+		vi.spyOn(global, 'fetch').mockImplementation(async () => response());
 
 		await getImage('token', 'img-1');
 		clearImageCache();
@@ -201,7 +212,7 @@ describe('Chat API - Image cache', () => {
 	});
 
 	it('drops the least recently used image beyond 50', async () => {
-		vi.spyOn(global, 'fetch').mockImplementation(async (input) => ({ ok: true, json: () => Promise.resolve(image(String(input))) }) as Response);
+		vi.spyOn(global, 'fetch').mockImplementation(async () => response());
 
 		for (let i = 0; i <= 50; i++) {
 			await getImage('token', `img-${i}`);
