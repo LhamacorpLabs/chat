@@ -4,7 +4,8 @@ const MOVE_TOLERANCE_PX = 10;
 /**
  * Calls `onLongPress` when a finger rests on the element. Touch only: a mouse has the hover toolbar.
  * Moving (scrolling) or lifting earlier cancels, and the release that ends a long press doesn't
- * also click whatever was under the finger.
+ * also click whatever was under the finger. The element has `data-holding` while a press is being
+ * timed, so it can show that the press is registering.
  */
 export function longpress(node: HTMLElement, onLongPress: (node: HTMLElement) => void) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -14,6 +15,7 @@ export function longpress(node: HTMLElement, onLongPress: (node: HTMLElement) =>
 	function cancel() {
 		clearTimeout(timer);
 		start = null;
+		delete node.dataset.holding;
 	}
 
 	function handleStart(event: TouchEvent) {
@@ -22,8 +24,11 @@ export function longpress(node: HTMLElement, onLongPress: (node: HTMLElement) =>
 		if (event.touches.length !== 1) return;
 		const { clientX: x, clientY: y } = event.touches[0];
 		start = { x, y };
+		node.dataset.holding = '';
 		timer = setTimeout(() => {
 			fired = true;
+			// Gone before the callback, which measures and copies the element.
+			delete node.dataset.holding;
 			onLongPress(node);
 		}, DELAY_MS);
 	}
