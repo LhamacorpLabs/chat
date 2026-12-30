@@ -1,27 +1,31 @@
 package com.lhamacorp.lhamachat.service.image;
 
+import com.drew.imaging.ImageMetadataReader;
+import com.drew.imaging.ImageProcessingException;
+import com.drew.metadata.exif.ExifIFD0Directory;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
 import com.lhamacorp.lhamachat.exception.ContentTooLargeException;
 import org.apache.tika.Tika;
-import org.apache.tika.io.TikaInputStream;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Transparency;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.Iterator;
+import java.util.Set;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Base64;
-import java.util.Iterator;
-import java.util.Set;
 
 @Component
 public class ImageProcessor {
@@ -29,60 +33,95 @@ public class ImageProcessor {
     private final Tika tika = new Tika();
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/gif");
     private static final int MAX_WIDTH = 1920;
+    // High enough to keep long screenshots readable.
+    private static final int MAX_HEIGHT = 8000;
     // Checked before decoding, to reject decompression bombs.
     private static final int MAX_SIDE = 12_000;
     private static final long MAX_PIXELS = 40_000_000L;
+    // MongoDB can't store documents over 16 MB.
+    private static final int MAX_STORED_BYTES = 10 * 1024 * 1024;
 
-    public String validateAndProcess(MultipartFile file) {
-        String mimeType = validate(file);
-        checkDimensions(file);
+    public record Processed(byte[] content, String contentType) {
+    }
 
-        BufferedImage sourceImage = null;
-        BufferedImage processedImage = null;
-
+    /** Turns photos upright and shrinks what is too large. GIFs are kept as they are, so that they stay animated. */
+    public Processed process(MultipartFile file) {
         try {
-            sourceImage = ImageIO.read(file.getInputStream());
-            if (sourceImage == null) {
+            byte[] original = file.getBytes();
+            String type = tika.detect(original);
+            if (!ALLOWED_TYPES.contains(type)) {
+                throw new BadRequestException("Unsupported file type: " + type);
+            }
+            checkDimensions(original);
+
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(original));
+            if (image == null) {
                 throw new BadRequestException("Invalid image data");
             }
+            if (type.equals("image/gif")) {
+                checkGifCanvas(original);
+                return new Processed(original, type);
+            }
 
-            processedImage = scaleIfNeeded(sourceImage);
-            String formatName = mimeType.split("/")[1];
-            byte[] imageBytes = compress(processedImage, formatName);
-
-            return Base64.getEncoder().encodeToString(imageBytes);
+            int orientation = type.equals("image/jpeg") ? orientation(original) : 1;
+            byte[] content = compress(uprightAndScaled(image, orientation), type.split("/")[1]);
+            if (content.length > MAX_STORED_BYTES) {
+                throw new ContentTooLargeException("Image too large");
+            }
+            return new Processed(content, type);
         } catch (IOException e) {
-            throw new RuntimeException("Image processing failed", e);
-        } finally {
-            if (processedImage != null && processedImage != sourceImage) {
-                processedImage.flush();
-            }
-            if (sourceImage != null) {
-                sourceImage.flush();
-            }
+            throw new BadRequestException("Invalid image data", e);
         }
     }
 
-    private BufferedImage scaleIfNeeded(BufferedImage source) {
-        if (source.getWidth() <= MAX_WIDTH) {
+    /** How the camera was held, as an Exif orientation from 1 (upright) to 8. */
+    private static int orientation(byte[] jpeg) {
+        try {
+            ExifIFD0Directory exif = ImageMetadataReader.readMetadata(new ByteArrayInputStream(jpeg))
+                    .getFirstDirectoryOfType(ExifIFD0Directory.class);
+            Integer orientation = exif == null ? null : exif.getInteger(ExifIFD0Directory.TAG_ORIENTATION);
+            return orientation == null || orientation < 1 || orientation > 8 ? 1 : orientation;
+        } catch (ImageProcessingException | IOException e) {
+            return 1;
+        }
+    }
+
+    private static BufferedImage uprightAndScaled(BufferedImage source, int orientation) {
+        int sourceWidth = source.getWidth();
+        int sourceHeight = source.getHeight();
+        boolean sideways = orientation >= 5;
+        int width = sideways ? sourceHeight : sourceWidth;
+        int height = sideways ? sourceWidth : sourceHeight;
+        double scale = Math.min(1, Math.min((double) MAX_WIDTH / width, (double) MAX_HEIGHT / height));
+        if (scale == 1 && orientation == 1) {
             return source;
         }
 
-        double ratio = (double) MAX_WIDTH / source.getWidth();
-        int targetHeight = (int) (source.getHeight() * ratio);
+        // Where x and y of the source end up: x' = a*x + c*y + e, y' = b*x + d*y + f.
+        AffineTransform upright = switch (orientation) {
+            case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
+            case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
+            case 4 -> new AffineTransform(1, 0, 0, -1, 0, height);
+            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+            case 6 -> new AffineTransform(0, 1, -1, 0, width, 0);
+            case 7 -> new AffineTransform(0, -1, -1, 0, width, height);
+            case 8 -> new AffineTransform(0, -1, 1, 0, 0, height);
+            default -> new AffineTransform();
+        };
+        int targetWidth = Math.max(1, (int) Math.round(width * scale));
+        int targetHeight = Math.max(1, (int) Math.round(height * scale));
+        upright.preConcatenate(AffineTransform.getScaleInstance((double) targetWidth / width, (double) targetHeight / height));
 
-        int type = source.getTransparency() == Transparency.OPAQUE ?
-                BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
-
-        BufferedImage scaled = new BufferedImage(MAX_WIDTH, targetHeight, type);
-        Graphics2D g2d = scaled.createGraphics();
+        int type = source.getTransparency() == Transparency.OPAQUE ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
+        BufferedImage result = new BufferedImage(targetWidth, targetHeight, type);
+        Graphics2D graphics = result.createGraphics();
         try {
-            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2d.drawImage(source, 0, 0, MAX_WIDTH, targetHeight, null);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, upright, null);
         } finally {
-            g2d.dispose();
+            graphics.dispose();
         }
-        return scaled;
+        return result;
     }
 
     private byte[] compress(BufferedImage image, String formatName) throws IOException {
@@ -111,22 +150,8 @@ public class ImageProcessor {
         return baos.toByteArray();
     }
 
-    private String validate(MultipartFile file) {
-        try (InputStream is = file.getInputStream();
-             TikaInputStream tis = TikaInputStream.get(is)) {
-            String detectedType = tika.detect(tis);
-            if (!ALLOWED_TYPES.contains(detectedType)) {
-                throw new BadRequestException("Unsupported file type: " + detectedType);
-            }
-            return detectedType;
-        } catch (IOException e) {
-            throw new BadRequestException("Could not verify file type", e);
-        }
-    }
-
-    private void checkDimensions(MultipartFile file) {
-        try (InputStream is = file.getInputStream();
-             ImageInputStream iis = ImageIO.createImageInputStream(is)) {
+    private static void checkDimensions(byte[] content) throws IOException {
+        try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
             Iterator<ImageReader> readers = iis == null ? null : ImageIO.getImageReaders(iis);
             if (readers == null || !readers.hasNext()) {
                 throw new BadRequestException("Invalid image data");
@@ -135,19 +160,25 @@ public class ImageProcessor {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(iis, true, true);
-                long width = reader.getWidth(0);
-                long height = reader.getHeight(0);
-                if (width <= 0 || height <= 0) {
-                    throw new BadRequestException("Invalid image data");
-                }
-                if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
-                    throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
-                }
+                checkDimensions(reader.getWidth(0), reader.getHeight(0));
             } finally {
                 reader.dispose();
             }
-        } catch (IOException e) {
-            throw new BadRequestException("Could not read image dimensions", e);
+        }
+    }
+
+    // The canvas can be larger than its first frame, which is all that ImageIO looks at.
+    private static void checkGifCanvas(byte[] gif) {
+        checkDimensions(Byte.toUnsignedInt(gif[6]) | Byte.toUnsignedInt(gif[7]) << 8,
+                Byte.toUnsignedInt(gif[8]) | Byte.toUnsignedInt(gif[9]) << 8);
+    }
+
+    private static void checkDimensions(long width, long height) {
+        if (width <= 0 || height <= 0) {
+            throw new BadRequestException("Invalid image data");
+        }
+        if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
+            throw new ContentTooLargeException("Image dimensions too large: " + width + "x" + height);
         }
     }
 }

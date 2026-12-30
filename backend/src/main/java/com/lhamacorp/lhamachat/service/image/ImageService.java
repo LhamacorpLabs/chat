@@ -12,7 +12,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import static com.github.f4b6a3.ulid.UlidCreator.getUlid;
@@ -52,22 +51,17 @@ public class ImageService {
         return image;
     }
 
-    public Image upload(MultipartFile content) {
-        String imageBase64 = processor.validateAndProcess(content);
+    /** Returns the id of the stored image. */
+    public String upload(MultipartFile file) {
+        ImageProcessor.Processed image = processor.process(file);
         String id = getUlid().toString();
         Instant now = now();
 
-        Map<String, String> metadata = Map.of(
-                "ContentType", orDefault(content.getContentType(), "application/octet-stream"),
-                "filename", orDefault(content.getOriginalFilename(), "image"),
-                "size", String.valueOf(content.getSize())
-        );
-
         boolean encrypt = cipher.isEnabled();
-        String stored = encrypt ? cipher.encrypt(imageBase64, id) : imageBase64;
-        Image saved = repository.save(new Image(id, stored, metadata, UserContextHolder.get().id(), now, null, null, encrypt));
-
-        return saved.withContent(imageBase64);
+        byte[] stored = encrypt ? cipher.encrypt(image.content(), id) : image.content();
+        repository.save(new Image(id, stored, image.contentType(), orDefault(file.getOriginalFilename(), "image"),
+                UserContextHolder.get().id(), now, now, null, null, encrypt));
+        return id;
     }
 
     /** Links the images a message references to it. Only the sender's own, not yet linked, images qualify. */
@@ -92,7 +86,7 @@ public class ImageService {
         }
 
         Image image = repository.findById(id).orElseThrow(() -> new NotFoundException("Image not found"));
-        if (Boolean.TRUE.equals(image.encrypted())) {
+        if (image.encrypted()) {
             image = image.withContent(cipher.decrypt(image.content(), image.id()));
         }
         if (image.chatId() != null) {

@@ -3,7 +3,6 @@ package com.lhamacorp.lhamachat.service.image;
 import com.lhamacorp.lhamachat.service.message.EncryptionService;
 import org.springframework.stereotype.Component;
 
-import java.util.Base64;
 
 /**
  * Encrypts image content with a key derived from the image id, as the chat isn't known at upload.
@@ -25,15 +24,12 @@ public class ImageCipher {
         return encryptionService.isKeyConfigured();
     }
 
-    /** Takes and returns Base64; the encryption works on the raw bytes, so the size barely grows. */
-    public String encrypt(String base64Content, String imageId) {
-        byte[] encrypted = encryptionService.encrypt(Base64.getDecoder().decode(base64Content), CONTEXT_PREFIX + imageId);
-        return Base64.getEncoder().encodeToString(encrypted);
+    public byte[] encrypt(byte[] content, String imageId) {
+        return encryptionService.encrypt(content, CONTEXT_PREFIX + imageId);
     }
 
-    public String decrypt(String storedContent, String imageId) {
-        byte[] decrypted = encryptionService.decrypt(Base64.getDecoder().decode(storedContent), CONTEXT_PREFIX + imageId);
-        return Base64.getEncoder().encodeToString(decrypted);
+    public byte[] decrypt(byte[] content, String imageId) {
+        return encryptionService.decrypt(content, CONTEXT_PREFIX + imageId);
     }
 
 }

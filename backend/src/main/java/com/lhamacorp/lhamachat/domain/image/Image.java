@@ -1,27 +1,28 @@
 package com.lhamacorp.lhamachat.domain.image;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
-import java.util.Map;
 
 /**
- * {@code chatId} and {@code messageId} are set once a message references the image; until then
- * only the uploader can read it. {@code encrypted} says whether the content is.
+ * Until a message references the image, {@code chatId} and {@code messageId} are missing, only the
+ * uploader can read it, and MongoDB deletes it some time after {@code unusedSince}.
+ * {@code encrypted} says whether the content is.
  */
 @Document("images")
 public record Image(@Id String id,
-                    String content,
-                    Map<String, String> metadata,
+                    byte[] content,
+                    String contentType,
+                    String filename,
                     String createdBy,
                     Instant createdAt,
-                    @JsonIgnore String chatId,
-                    @JsonIgnore String messageId,
-                    @JsonIgnore Boolean encrypted) {
+                    Instant unusedSince,
+                    String chatId,
+                    String messageId,
+                    boolean encrypted) {
 
-    public Image withContent(String newContent) {
-        return new Image(id, newContent, metadata, createdBy, createdAt, chatId, messageId, encrypted);
+    public Image withContent(byte[] newContent) {
+        return new Image(id, newContent, contentType, filename, createdBy, createdAt, unusedSince, chatId, messageId, encrypted);
     }
 }

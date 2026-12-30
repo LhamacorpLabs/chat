@@ -6,10 +6,9 @@
 	import ReplyPreview from './ReplyPreview.svelte';
 	import LoadingSpinner from './ui/LoadingSpinner.svelte';
 	import MediaLightbox from './ui/MediaLightbox.svelte';
-	import { imageSrc } from '../utils/imageSrc';
 	import { getImage } from '../api/chat';
 	import { authStore } from '../stores/auth';
-	import type { ImageAttachment, Message } from '../types/chat';
+	import type { LoadedImage, Message } from '../types/chat';
 
 	interface Props {
 		content: string;
@@ -35,7 +34,7 @@
 	// State for image loading - keyed by content to avoid loops
 	let loadState = $state<{
 		content: string;
-		loadedImages: (ImageAttachment | null)[];
+		loadedImages: (LoadedImage | null)[];
 		loadingImages: boolean;
 		hasLoadedOnce: boolean;
 		loadingFailed: boolean;
@@ -49,18 +48,18 @@
 
 	// All of this message's images share one lightbox so they can be swiped through.
 	let viewableImages = $derived(
-		loadState.loadedImages.filter((image): image is ImageAttachment => image !== null)
+		loadState.loadedImages.filter((image): image is LoadedImage => image !== null)
 	);
 	let lightboxItems = $derived(
 		viewableImages.map((image) => ({
-			src: imageSrc(image),
-			alt: image.metadata.filename,
-			filename: image.metadata.filename
+			src: image.src,
+			alt: image.filename,
+			filename: image.filename
 		}))
 	);
 	let lightboxIndex = $state<number | null>(null);
 
-	function openLightbox(image: ImageAttachment) {
+	function openLightbox(image: LoadedImage) {
 		const index = viewableImages.indexOf(image);
 		lightboxIndex = index === -1 ? 0 : index;
 	}
@@ -166,10 +165,10 @@
 				{#each loadState.loadedImages as image, index (image?.id ?? index)}
 					{#if image}
 						{#if count === 1}
-							<MessageImage attachment={image} onOpen={() => openLightbox(image)} />
+							<MessageImage {image} onOpen={() => openLightbox(image)} />
 						{:else}
 							<div class="tile">
-								<MessageImage attachment={image} fill onOpen={() => openLightbox(image)} />
+								<MessageImage {image} fill onOpen={() => openLightbox(image)} />
 							</div>
 						{/if}
 					{/if}

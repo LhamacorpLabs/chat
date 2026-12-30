@@ -1,4 +1,4 @@
-import type { Chat, CreateChatRequest, ChatsResponse, PagedMessageResponse, ChangesResponse, Message, SendMessageRequest, Invitation, RedeemInvitationRequest, ImageAttachment, FavoriteMessagesResponse, ReactionType } from '../types/chat';
+import type { Chat, CreateChatRequest, ChatsResponse, PagedMessageResponse, ChangesResponse, Message, SendMessageRequest, Invitation, RedeemInvitationRequest, LoadedImage, FavoriteMessagesResponse, ReactionType } from '../types/chat';
 import { PUBLIC_CHAT_API_URL } from '$app/env/public';
 import { authStore, refreshToken } from '../stores/auth';
 import { redirectToLogin } from '../utils/authRedirect';
@@ -22,6 +22,9 @@ async function handleUnauthorized(response: Response): Promise<void> {
 	}
 }
 
+// For endpoints that answer without a body.
+const noContent = async () => undefined;
+
 interface ApiFetchOptions {
 	method?: string;
 	headers?: Record<string, string>;
@@ -29,8 +32,8 @@ interface ApiFetchOptions {
 	/** Prefix used in the thrown error, e.g. "Failed to fetch chats" -> "Failed to fetch chats: 404" */
 	errorMessage: string;
 	timeoutMs?: number;
-	/** Set false for endpoints with no response body (204s, PUT/DELETE acks). */
-	parseJson?: boolean;
+	/** Gets the result out of the response. JSON unless given. */
+	read?: (response: Response) => Promise<unknown>;
 }
 
 // Reads are repeated when they fail. Of the writes, only those that are safe to repeat are, by their callers.
@@ -42,7 +45,7 @@ function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Prom
 // Adds the bearer token and a timeout, and throws "<errorMessage>: <status>" on failure
 // (the UI and tests match on that format).
 async function fetchOnce<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
-	const { method = 'GET', headers, body, errorMessage, timeoutMs = DEFAULT_TIMEOUT_MS, parseJson = true } = options;
+	const { method = 'GET', headers, body, errorMessage, timeoutMs = DEFAULT_TIMEOUT_MS, read = (r) => r.json() } = options;
 
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -72,11 +75,7 @@ async function fetchOnce<T>(token: string, url: string, options: ApiFetchOptions
 		throw new ApiError(`${errorMessage}: ${response.status}`, response.status);
 	}
 
-	if (!parseJson) {
-		return undefined as T;
-	}
-
-	return response.json();
+	return (await read(response)) as T;
 }
 
 export async function fetchChats(token: string): Promise<ChatsResponse> {
@@ -143,7 +142,7 @@ export async function toggleMessageFavorite(token: string, chatId: string, messa
 	return apiFetch<void>(token, `${CHAT_API_URL}/${chatId}/messages/${messageId}/favorites`, {
 		method: 'PUT',
 		errorMessage: 'Failed to toggle message favorite',
-		parseJson: false
+		read: noContent
 	});
 }
 
@@ -166,7 +165,7 @@ export async function deleteChat(token: string, chatId: string): Promise<void> {
 	return apiFetch<void>(token, `${CHAT_API_URL}/${chatId}`, {
 		method: 'DELETE',
 		errorMessage: 'Failed to delete chat',
-		parseJson: false
+		read: noContent
 	});
 }
 
@@ -174,27 +173,42 @@ export async function leaveChat(token: string, chatId: string, userId: string): 
 	return apiFetch<void>(token, `${CHAT_API_URL}/${chatId}/members/${userId}/remove`, {
 		method: 'PUT',
 		errorMessage: 'Failed to leave chat',
-		parseJson: false
+		read: noContent
 	});
 }
 
-export async function uploadImage(token: string, file: File): Promise<ImageAttachment> {
+export async function uploadImage(token: string, file: File): Promise<{ id: string }> {
 	const formData = new FormData();
 	formData.append('file', file);
 
-	return apiFetch<ImageAttachment>(token, IMAGE_API_URL, {
+	return apiFetch<{ id: string }>(token, IMAGE_API_URL, {
 		method: 'POST',
 		body: formData,
 		errorMessage: 'Failed to upload image'
 	});
 }
 
+async function readImage(id: string, response: Response): Promise<LoadedImage> {
+	const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+	return { id, src: await toDataUrl(await response.blob()), filename: encodedName ? decodeURIComponent(encodedName) : 'image' };
+}
+
+// Unlike an object URL, a data URL doesn't have to be released when nothing shows it anymore.
+function toDataUrl(blob: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(blob);
+	});
+}
+
 // Image content never changes for an id, so loaded images are kept (most recently
 // used first out of the cache) instead of being downloaded again on every render.
 const IMAGE_CACHE_SIZE = 50;
-const imageCache = new Map<string, Promise<ImageAttachment>>();
+const imageCache = new Map<string, Promise<LoadedImage>>();
 
-export function getImage(token: string, imageId: string): Promise<ImageAttachment> {
+export function getImage(token: string, imageId: string): Promise<LoadedImage> {
 	const cached = imageCache.get(imageId);
 	if (cached) {
 		imageCache.delete(imageId);
@@ -202,8 +216,9 @@ export function getImage(token: string, imageId: string): Promise<ImageAttachmen
 		return cached;
 	}
 
-	const request = apiFetch<ImageAttachment>(token, `${IMAGE_API_URL}/${imageId}`, {
-		errorMessage: 'Failed to get image'
+	const request = apiFetch<LoadedImage>(token, `${IMAGE_API_URL}/${imageId}`, {
+		errorMessage: 'Failed to get image',
+		read: (response) => readImage(imageId, response)
 	}).catch(error => {
 		imageCache.delete(imageId);
 		throw error;

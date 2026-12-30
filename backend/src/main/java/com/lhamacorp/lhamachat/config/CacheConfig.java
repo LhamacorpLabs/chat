@@ -18,13 +18,13 @@ import static java.time.Duration.ofMinutes;
 @EnableCaching
 public class CacheConfig {
 
-    private static final long IMAGE_CACHE_MAX_CHARS = 64L * 1024 * 1024;
+    private static final long IMAGE_CACHE_MAX_BYTES = 64L * 1024 * 1024;
 
     @Bean
     public CacheManager cacheManager() {
         CaffeineCache decryptedMessages = build("decryptedMessages", ofMinutes(5), 500);
         CaffeineCache current = build("current", ofMinutes(5), 100);
-        CaffeineCache image = buildImageCache(ofMinutes(15), IMAGE_CACHE_MAX_CHARS);
+        CaffeineCache image = buildImageCache(ofMinutes(15), IMAGE_CACHE_MAX_BYTES);
 
         SimpleCacheManager manager = new SimpleCacheManager();
         manager.setCaches(List.of(decryptedMessages, current, image));
@@ -39,13 +39,11 @@ public class CacheConfig {
                 .build());
     }
 
-    private CaffeineCache buildImageCache(Duration duration, long maxChars) {
+    private CaffeineCache buildImageCache(Duration duration, long maxBytes) {
         return new CaffeineCache("image", newBuilder()
                 .expireAfterWrite(duration)
-                .maximumWeight(maxChars)
-                .weigher((key, value) -> value instanceof Image image && image.content() != null
-                        ? (int) Math.min(Integer.MAX_VALUE, image.content().length())
-                        : 1)
+                .maximumWeight(maxBytes)
+                .weigher((key, value) -> value instanceof Image image ? image.content().length : 1)
                 .recordStats()
                 .build());
     }

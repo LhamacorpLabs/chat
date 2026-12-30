@@ -71,6 +71,14 @@ One `ChatSync` object per open chat. It holds the messages and a `position`: the
 
 The chat list refresh is the safety net, so it must never give up: it keeps trying until the user signs out.
 
+## Images
+
+An image is uploaded first, and the message then refers to it by id. It is stored in the `images` collection as
+encrypted bytes, and sent to the chat's members as an ordinary image response.
+
+- JPEGs and PNGs are turned upright and shrunk to fit 1920 x 8000. GIFs are kept as uploaded, so they stay animated.
+- MongoDB deletes an image a day after its upload if no message uses it.
+
 ## Notifications
 
 - Only a new message from someone else notifies, once. Deletes, reactions and repeats never do.

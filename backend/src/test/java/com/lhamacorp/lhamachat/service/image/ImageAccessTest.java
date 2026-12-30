@@ -1,5 +1,6 @@
 package com.lhamacorp.lhamachat.service.image;
 
+import com.lhamacorp.lhamachat.config.MongoIndexes;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.image.Image;
@@ -18,10 +19,11 @@ import org.springframework.data.mongodb.repository.support.MongoRepositoryFactor
 import org.springframework.mock.web.MockMultipartFile;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.time.Instant;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,7 +33,7 @@ import static org.mockito.Mockito.*;
 class ImageAccessTest {
 
     private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
-    private static final String CONTENT = Base64.getEncoder().encodeToString(new byte[]{1, 2, 3, 4});
+    private static final byte[] CONTENT = {1, 2, 3, 4};
     private static final String CHAT = "chat-1";
 
     private final ChatService chatService = mock(ChatService.class);
@@ -52,7 +54,7 @@ class ImageAccessTest {
                         .just(new com.lhamacorp.lhamachat.repository.image.ImageRepositoryCustomImpl(mongo)));
 
         ImageProcessor processor = mock(ImageProcessor.class);
-        when(processor.validateAndProcess(any())).thenReturn(CONTENT);
+        when(processor.process(any())).thenReturn(new ImageProcessor.Processed(CONTENT, "image/png"));
         service = new ImageService(processor, images, cipher, chatService, new ConcurrentMapCacheManager("image"));
 
         doThrow(new ForbiddenException("no")).when(chatService).validateChatMembership(CHAT, "outsider");
@@ -69,14 +71,14 @@ class ImageAccessTest {
 
     private String upload(String userId) {
         actingAs(userId);
-        return service.upload(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1})).id();
+        return service.upload(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}));
     }
 
     @Test
     void unlinkedImageIsOnlyForItsUploader() {
         String id = upload("alice");
 
-        assertEquals(CONTENT, service.get(id).content());
+        assertArrayEquals(CONTENT, service.get(id).content());
         actingAs("bob");
         assertThrows(NotFoundException.class, () -> service.get(id));
     }
@@ -86,8 +88,8 @@ class ImageAccessTest {
         String id = upload("alice");
 
         Image stored = images.findById(id).orElseThrow();
-        assertNotEquals(CONTENT, stored.content());
-        assertEquals(CONTENT, cipher.decrypt(stored.content(), id));
+        assertFalse(Arrays.equals(CONTENT, stored.content()));
+        assertArrayEquals(CONTENT, cipher.decrypt(stored.content(), id));
     }
 
     @Test
@@ -96,7 +98,7 @@ class ImageAccessTest {
         service.attach("hi\nimage:" + id, CHAT, "m1", "alice");
 
         actingAs("bob");
-        assertEquals(CONTENT, service.get(id).content());
+        assertArrayEquals(CONTENT, service.get(id).content());
         actingAs("outsider");
         assertThrows(ForbiddenException.class, () -> service.get(id));
     }
@@ -111,6 +113,20 @@ class ImageAccessTest {
         service.attach("image:" + id, CHAT, "m1", "alice");
         service.attach("image:" + id, "other-chat", "m2", "alice");
         assertEquals("m1", images.findById(id).orElseThrow().messageId());
+    }
+
+    @Test
+    void onlyImagesWithoutAMessageExpire() {
+        new MongoIndexes(mongo).ensureIndexes();
+        String unused = upload("alice");
+        String used = upload("alice");
+        service.attach("image:" + used, CHAT, "m1", "alice");
+
+        assertNotNull(images.findById(unused).orElseThrow().unusedSince());
+        assertNull(images.findById(used).orElseThrow().unusedSince());
+        assertTrue(mongo.indexOps(Image.class).getIndexInfo().stream()
+                .anyMatch(index -> index.isIndexForFields(List.of("unusedSince"))
+                        && index.getExpireAfter().equals(Optional.of(Duration.ofDays(1)))));
     }
 
     @Test
