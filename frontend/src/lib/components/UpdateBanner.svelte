@@ -1,10 +1,31 @@
 <script lang="ts">
+	import { updated } from '$app/state';
 	import { updateReady, restartApp } from '$lib/utils/updater';
 
+	// The desktop app installs its own updates. On the web a newer deploy only needs a reload,
+	// which is left to the user so nothing they are typing is lost.
+	const isElectron = !!window.electronAPI;
+	const ready = $derived(isElectron ? $updateReady : updated.current);
+
 	let dismissed = $state(false);
+
+	// Timers are held back while the app is in the background, so look again on the way back.
+	function checkOnReturn() {
+		if (!isElectron && document.visibilityState === 'visible') {
+			// Failing here means being offline; the next check will do.
+			updated.check().catch(() => {});
+		}
+	}
+
+	function apply() {
+		if (isElectron) restartApp();
+		else location.reload();
+	}
 </script>
 
-{#if $updateReady && !dismissed}
+<svelte:document onvisibilitychange={checkOnReturn} />
+
+{#if ready && !dismissed}
 	<div class="update-banner" role="status">
 		<span class="update-icon" aria-hidden="true">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
@@ -13,9 +34,9 @@
 		</span>
 		<span class="update-text">
 			<strong>Update ready</strong>
-			<span>Restart to get the latest version.</span>
+			<span>{isElectron ? 'Restart' : 'Reload'} to get the latest version.</span>
 		</span>
-		<button class="restart" onclick={() => restartApp()}>Restart</button>
+		<button class="restart" onclick={apply}>{isElectron ? 'Restart' : 'Reload'}</button>
 		<button class="close" onclick={() => (dismissed = true)} aria-label="Dismiss">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="14" height="14" aria-hidden="true">
 				<path d="M18 6L6 18M6 6l12 12" />
