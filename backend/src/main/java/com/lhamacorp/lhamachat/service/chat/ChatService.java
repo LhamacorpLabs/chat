@@ -54,10 +54,6 @@ public class ChatService {
         return repository.findByMembersContaining(new Member(currentUser.id(), currentUser.username()));
     }
 
-    public Chat get(String id) {
-        return validateChatMembership(id, UserContextHolder.get().id());
-    }
-
     public Chat create(String name) {
         if (name == null || name.isBlank()) {
             throw new BadRequestException("Chat name must not be empty");
@@ -78,11 +74,6 @@ public class ChatService {
         repository.advance(id, version, lastMessageAt);
     }
 
-    public List<Member> getMembers(String id) {
-        Chat chat = validateChatMembership(id, UserContextHolder.get().id());
-        return chat.members();
-    }
-
     public Chat removeMemberOrLeave(String id, String memberId) {
         String currentUserId = UserContextHolder.get().id();
         Chat chat = validateChatMembership(id, currentUserId);
@@ -101,10 +92,6 @@ public class ChatService {
 
     public InvitationResponse generateInvitation(String chatId) {
         return invitationService.generateInvitation(validateChatOwnership(chatId, UserContextHolder.get().id()));
-    }
-
-    public List<InvitationResponse> listInvitations(String chatId) {
-        return invitationService.listActiveInvitations(validateChatOwnership(chatId, UserContextHolder.get().id()));
     }
 
     public Chat redeemInvitation(String code) {

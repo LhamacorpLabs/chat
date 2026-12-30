@@ -87,30 +87,6 @@ class ChatServiceTest {
     }
 
     @Test
-    void testGetChatById() {
-        // given
-        String chatId = "chat-123";
-        String userId = "user-123";
-        String username = "user123";
-        Member member = new Member(userId, username);
-        UserContext userContext = new UserContext(userId, username, emptyList());
-
-        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null, 0L);
-
-        // when
-        try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
-            mockedHolder.when(UserContextHolder::get).thenReturn(userContext);
-
-            when(chatRepository.findById(chatId)).thenReturn(Optional.of(expectedChat));
-
-            Chat result = chatService.get(chatId);
-
-            // then
-            assertEquals(expectedChat, result);
-        }
-    }
-
-    @Test
     void testCreateChat() {
         // given
         String chatName = "New Chat";
@@ -443,7 +419,7 @@ class ChatServiceTest {
     }
 
     @Test
-    void testNonOwnerCannotCreateOrListInvitations() {
+    void testNonOwnerCannotCreateInvitations() {
         String chatId = "chat-123";
         Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null, 0L);
 
@@ -452,7 +428,6 @@ class ChatServiceTest {
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
 
             assertThrows(ForbiddenException.class, () -> chatService.generateInvitation(chatId));
-            assertThrows(ForbiddenException.class, () -> chatService.listInvitations(chatId));
         }
 
         verifyNoInteractions(invitationService);

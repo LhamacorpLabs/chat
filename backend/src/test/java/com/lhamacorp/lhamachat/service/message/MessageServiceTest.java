@@ -202,7 +202,10 @@ class MessageServiceTest {
         assertEquals(1, sent.message().n());
         assertEquals(1, chat().version());
         assertEquals(sent.message().createdAt(), chat().lastMessageAt());
-        verify(images, times(2)).attach("hello", CHAT, id, "u0");
+        // Not the number of someone else's later message, which the client would then never fetch.
+        send(backend2, "later");
+        assertEquals(1, backend2.send(CHAT, id, "hello").message().version());
+        verify(images, times(3)).attach("hello", CHAT, id, "u0");
     }
 
     @Test

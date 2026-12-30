@@ -1,99 +1,19 @@
-import type { Message, MessageReaction, ReactionSummary, ReactionType } from '../types/chat';
+import type { Message, ReactionSummary, ReactionType } from '../types/chat';
 
-export function mergeMessagesWithPerMessageReactions(
-	messages: Message[],
-	reactionsByMessage: { [messageId: string]: MessageReaction[] },
-	chatMembers: { [userId: string]: string } = {}
-): Message[] {
-	return messages.map(message => {
-		const messageReactions = reactionsByMessage[message.id] || [];
-
-		if (messageReactions.length === 0) {
-			return {
-				...message,
-				reactions: []
-			};
-		}
-
-		const reactionGroups = new Map<ReactionType, { count: number; users: Array<{ userId: string; username: string }> }>();
-
-		for (const reaction of messageReactions) {
-			if (!reactionGroups.has(reaction.type)) {
-				reactionGroups.set(reaction.type, { count: 0, users: [] });
-			}
-
-			const group = reactionGroups.get(reaction.type)!;
-			group.count += 1;
-			group.users.push({
-				userId: reaction.userId,
-				username: chatMembers[reaction.userId] || reaction.userId
-			});
-		}
-
-		const reactionSummaries: ReactionSummary[] = Array.from(reactionGroups.entries()).map(
-			([type, group]) => ({
-				type,
-				count: group.count,
-				users: group.users
-			})
-		);
-
-		return {
-			...message,
-			reactions: reactionSummaries
-		};
-	});
-}
-
-/**
- * Compares two messages' reaction summaries for equivalent content,
- * ignoring group/user ordering (which isn't guaranteed stable across
- * fetches since it falls out of Map iteration order).
- */
-function reactionsEqual(a: ReactionSummary[] | undefined, b: ReactionSummary[] | undefined): boolean {
-	const normalize = (reactions?: ReactionSummary[]) =>
-		(reactions ?? [])
-			.map(group => `${group.type}:${group.users.map(user => user.userId).sort().join(',')}`)
-			.sort()
-			.join('|');
-
-	return normalize(a) === normalize(b);
-}
-
-/**
- * True if any message's reactions differ between the two lists (assumed to
- * be the same messages in the same order - e.g. before/after a reaction
- * refresh). Lets callers skip replacing the messages array, and the
- * re-renders and auto-scroll re-evaluation that go with it, when a poll
- * comes back with nothing new to show.
- */
-export function messagesReactionsChanged(previous: Message[], next: Message[]): boolean {
-	if (previous.length !== next.length) return true;
-	return next.some((message, i) => !reactionsEqual(previous[i]?.reactions, message.reactions));
-}
-
-/**
- * Gets the current user's reaction for a specific message.
- *
- * Matched by username rather than userId: backend user ids aren't guaranteed
- * stable across environments/resets, but username is what identifies "you"
- * consistently in this app.
- */
-export function getUserReactionForMessage(
-	message: Message,
-	currentUsername: string
-): ReactionType | null {
-	if (!message.reactions) return null;
-
-	for (const reaction of message.reactions) {
-		if (reaction.users.some(user => user.username === currentUsername)) {
-			return reaction.type;
-		}
+/** The message's reactions grouped by type. Names come from the chat's members, by user id. */
+export function summarizeReactions(message: Message, memberNames: Record<string, string>): ReactionSummary[] {
+	const groups = new Map<ReactionType, ReactionSummary>();
+	for (const [userId, type] of Object.entries(message.reactions)) {
+		const group = groups.get(type) ?? { type, count: 0, users: [] };
+		group.count += 1;
+		group.users.push({ userId, username: memberNames[userId] || userId });
+		groups.set(type, group);
 	}
-
-	return null;
+	return [...groups.values()];
 }
 
-export function messageHasReactions(message: Message): boolean {
-	return message.reactions != null && message.reactions.length > 0;
+/** The user's own reaction, matched by name like everything that is "yours" in this app. */
+export function reactionOf(message: Message, memberNames: Record<string, string>, username?: string): ReactionType | null {
+	const own = Object.entries(message.reactions).find(([userId]) => memberNames[userId] === username);
+	return own?.[1] ?? null;
 }

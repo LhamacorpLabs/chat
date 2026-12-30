@@ -54,7 +54,8 @@ public class MessageService {
 
     public MessageResponse get(String chatId, String messageId) {
         Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
-        return current(chat, messageId);
+        long version = log.last(chatId);
+        return toResponse(find(chatId, messageId), version, chat);
     }
 
     /** The messages before the one numbered {@code before}, or the newest ones. */
@@ -150,15 +151,12 @@ public class MessageService {
     }
 
     private MessageResponse alreadySent(Chat chat, String id, String userId) {
-        Message saved = log.find(id)
+        // Answers and live messages always carry the number of their own entry: from the number after
+        // the last one it knows, a client concludes that it missed nothing.
+        return log.find(id)
                 .filter(message -> message.chatId().equals(chat.id()) && message.userId().equals(userId))
+                .map(message -> toResponse(message, message.n(), chat))
                 .orElseThrow(() -> new ConflictException("This message id is already in use"));
-        return current(chat, saved.id());
-    }
-
-    private MessageResponse current(Chat chat, String messageId) {
-        long version = log.last(chat.id());
-        return toResponse(find(chat.id(), messageId), version, chat);
     }
 
     private Message find(String chatId, String messageId) {

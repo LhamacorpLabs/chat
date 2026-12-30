@@ -18,7 +18,6 @@ const { MockTokenRefreshError } = vi.hoisted(() => {
 });
 
 vi.mock('$lib/api/auth', () => ({
-	refreshToken: vi.fn(),
 	refreshSession: vi.fn(),
 	startRefreshableSession: vi.fn(),
 	revokeRefreshToken: vi.fn(),

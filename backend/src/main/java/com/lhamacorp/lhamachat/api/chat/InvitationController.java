@@ -11,7 +11,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
-import java.util.List;
 
 import static org.springframework.http.HttpStatus.CREATED;
 
@@ -31,12 +30,6 @@ public class InvitationController {
     public ResponseEntity<InvitationResponse> generateInvitation(@PathVariable String id) {
         InvitationResponse invitation = service.generateInvitation(id);
         return ResponseEntity.status(CREATED).body(invitation);
-    }
-
-    @GetMapping("{id}/invitations")
-    public ResponseEntity<List<InvitationResponse>> listInvitations(@PathVariable String id) {
-        List<InvitationResponse> invitations = service.listInvitations(id);
-        return ResponseEntity.ok(invitations);
     }
 
     @PostMapping("invitations/redeem")

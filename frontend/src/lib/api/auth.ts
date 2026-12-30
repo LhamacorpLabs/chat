@@ -22,36 +22,6 @@ export class TokenRefreshError extends Error {
 	}
 }
 
-export async function refreshToken(token: string): Promise<import('../types/auth').AuthResponse> {
-	const controller = new AbortController();
-	const timeoutId = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
-
-	let response: Response;
-	try {
-		response = await fetch(`${API_URL}/refresh`, {
-			method: 'POST',
-			headers: {
-				'Authorization': `Bearer ${token}`
-			},
-			signal: controller.signal
-		});
-	} catch {
-		// fetch itself threw: no network, DNS not resolved yet, CORS preflight
-		// rejected, a hung request that hit our own timeout, etc. We don't
-		// know whether the token is actually invalid - treat the same as any
-		// other network failure (transient, see TokenRefreshError above).
-		throw new TokenRefreshError('Network error while refreshing token');
-	} finally {
-		clearTimeout(timeoutId);
-	}
-
-	if (!response.ok) {
-		throw new TokenRefreshError('Token refresh failed', response.status);
-	}
-
-	return response.json();
-}
-
 export async function fetchAvatar(token: string, userId: string): Promise<Blob | null> {
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
@@ -116,7 +86,7 @@ async function postAuth(path: string, init: RequestInit): Promise<Response> {
 	try {
 		return await fetch(`${API_URL}${path}`, { method: 'POST', ...init, signal: controller.signal });
 	} catch {
-		// Same reasoning as refreshToken(): a failed fetch is transient, not proof the session is invalid.
+		// No network, a hung request, a rejected preflight: transient, not proof the session is invalid.
 		throw new TokenRefreshError('Network error while refreshing token');
 	} finally {
 		clearTimeout(timeoutId);

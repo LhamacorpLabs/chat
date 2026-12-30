@@ -1,15 +1,14 @@
 <script lang="ts">
-	import type { Message, ReactionType } from '../types/chat';
-	import { authStore } from '../stores/auth';
-	import { getUserReactionForMessage, messageHasReactions } from '../utils/reactionUtils';
+	import type { ReactionSummary, ReactionType } from '../types/chat';
 
 	interface Props {
-		message: Message;
+		reactions: ReactionSummary[];
+		ownReaction: ReactionType | null;
 		isOwnMessage?: boolean;
 		onReactionChange?: ((reactionType?: ReactionType) => Promise<void>) | null;
 	}
 
-	let { message, isOwnMessage = false, onReactionChange = null }: Props = $props();
+	let { reactions, ownReaction, isOwnMessage = false, onReactionChange = null }: Props = $props();
 
 	const reactionEmojis: Record<ReactionType, string> = {
 		FUNNY: '😂',
@@ -19,18 +18,13 @@
 
 	let isUpdating = $state(false);
 
-	let currentUserReaction = $derived(
-		$authStore.user ? getUserReactionForMessage(message, $authStore.user.username) : null
-	);
-	let hasReactions = $derived(messageHasReactions(message));
-
 	async function handleReactionClick(reactionType: ReactionType) {
 		if (isUpdating || !onReactionChange) return;
 
 		try {
 			isUpdating = true;
 
-			if (currentUserReaction === reactionType) {
+			if (ownReaction === reactionType) {
 				await onReactionChange();
 			} else {
 				await onReactionChange(reactionType);
@@ -46,18 +40,18 @@
 <!-- Adding a new reaction happens from the message's hover toolbar (or
      the mobile action sheet); this row only shows existing reactions,
      each clickable to toggle your own. -->
-{#if hasReactions}
+{#if reactions.length > 0}
 	<div class="reactions-container" class:own-message={isOwnMessage}>
-		{#each message.reactions as reaction (reaction.type)}
+		{#each reactions as reaction (reaction.type)}
 			<button
 				class="reaction-button"
-				class:user-reacted={currentUserReaction === reaction.type}
+				class:user-reacted={ownReaction === reaction.type}
 				class:updating={isUpdating}
 				onclick={() => handleReactionClick(reaction.type)}
 				disabled={isUpdating}
 				title={reaction.users.map(u => u.username).join(', ')}
 				aria-label={`${reaction.count} ${reaction.type.toLowerCase()} reaction${reaction.count === 1 ? '' : 's'}: ${reaction.users.map(u => u.username).join(', ')}`}
-				aria-pressed={currentUserReaction === reaction.type}
+				aria-pressed={ownReaction === reaction.type}
 			>
 				<span class="emoji">{reactionEmojis[reaction.type]}</span>
 				<span class="count">{reaction.count}</span>

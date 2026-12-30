@@ -27,7 +27,6 @@ const { MockTokenRefreshError } = vi.hoisted(() => {
 });
 
 vi.mock('$lib/api/auth', () => ({
-	refreshToken: vi.fn(),
 	refreshSession: vi.fn(),
 	startRefreshableSession: vi.fn(),
 	revokeRefreshToken: vi.fn(),
@@ -36,7 +35,7 @@ vi.mock('$lib/api/auth', () => ({
 
 import { authStore, authLoaded, loadAuth, logout, checkAndRefreshToken } from '$lib/stores/auth';
 import { startRefreshableSession as apiRefreshToken } from '$lib/api/auth';
-import { loadTheme, toggleTheme, theme, themeId, setTheme } from '$lib/stores/theme';
+import { loadTheme, theme, themeId, setTheme } from '$lib/stores/theme';
 import { chatMuteStore } from '$lib/stores/chatMute';
 import { checkAndRefreshIfNewDay } from '$lib/utils/dailyRefresh';
 import {
@@ -243,17 +242,6 @@ describe('Theme Store', () => {
 		localStorage.setItem('theme', 'dark');
 		loadTheme();
 		expect(get(theme)).toBe('dark');
-	});
-
-	it('toggles between light and dark', () => {
-		theme.set('light');
-		toggleTheme();
-		expect(get(theme)).toBe('dark');
-		expect(localStorage.getItem('theme')).toBe('dark');
-
-		toggleTheme();
-		expect(get(theme)).toBe('light');
-		expect(localStorage.getItem('theme')).toBe('light');
 	});
 
 	it('ignores invalid theme values in localStorage', () => {

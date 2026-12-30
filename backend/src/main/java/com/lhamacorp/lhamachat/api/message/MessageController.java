@@ -33,11 +33,6 @@ public class MessageController {
         this.pushService = pushService;
     }
 
-    @GetMapping("{messageId}")
-    public ResponseEntity<MessageResponse> get(@PathVariable String chatId, @PathVariable String messageId) {
-        return ok(messageService.get(chatId, messageId));
-    }
-
     @GetMapping
     public ResponseEntity<PagedMessageResponse> page(@PathVariable String chatId,
                                                      @RequestParam(defaultValue = "50") int limit,

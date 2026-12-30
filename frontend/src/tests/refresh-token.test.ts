@@ -18,7 +18,6 @@ const { MockTokenRefreshError } = vi.hoisted(() => {
 });
 
 vi.mock('$lib/api/auth', () => ({
-	refreshToken: vi.fn(),
 	refreshSession: vi.fn(),
 	startRefreshableSession: vi.fn(),
 	revokeRefreshToken: vi.fn(),
@@ -34,7 +33,6 @@ import {
 	refreshToken
 } from '$lib/stores/auth';
 import {
-	refreshToken as apiLegacyRefresh,
 	refreshSession as apiRefreshSession,
 	startRefreshableSession as apiStartSession,
 	revokeRefreshToken as apiRevoke
@@ -197,12 +195,11 @@ describe('sessions without a refresh token (fresh login or pre-upgrade)', () => 
 		expect(await loadRefreshToken()).toBe('refresh-1');
 	});
 
-	it('never falls back to the plain /api/refresh', async () => {
+	it('fails when no refreshable session can be started', async () => {
 		storeSession(session({ expirationDate: new Date(Date.now() + 5 * HOUR).toISOString() }));
 		vi.mocked(apiStartSession).mockRejectedValue(new MockTokenRefreshError('missing', 404));
 
 		expect(await refreshToken()).toBe(false);
-		expect(apiLegacyRefresh).not.toHaveBeenCalled();
 	});
 
 	it('does not touch the network until the access token is within 10 minutes of expiry', async () => {

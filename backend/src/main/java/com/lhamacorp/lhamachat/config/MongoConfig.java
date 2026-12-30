@@ -16,7 +16,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 @Configuration
 public class MongoConfig {
 
-    public static final String DATABASE = "chat-server";
+    public static final String DATABASE = "chat";
 
     private record MongoSecret(String connection) {
     }
