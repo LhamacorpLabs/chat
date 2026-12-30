@@ -6,14 +6,21 @@
 //
 // The old database is only read. Texts and images stay encrypted: their keys come from the chat and
 // image ids, which don't change, and from chat_master_key, which must be the same as before.
+//
+// In the MongoDB shell of Compass: fill in the two settings below, and paste the whole file.
+
+(() => {
+const env = typeof process === 'undefined' ? {} : (process.env ?? {});
+
+const chatId = env.CHAT_ID || '';
+const write = env.WRITE === 'yes'; // true copies it
 
 const from = db.getSiblingDB('chat-server');
 const to = db.getSiblingDB('chat');
-const chatId = process.env.CHAT_ID;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif'];
 
 function listChats() {
-	print('Set CHAT_ID to one of these:');
+	print('Set CHAT_ID (in Compass: chatId) to one of these:');
 	from.chats.find().forEach((chat) => {
 		const members = chat.members.map((member) => member.name).join(', ');
 		print(`  ${chat._id}  "${chat.name}"  ${from.messages.countDocuments({ chatId: chat._id })} messages  (${members})`);
@@ -77,8 +84,8 @@ function migrate() {
 	const unlinked = from.images.countDocuments({ createdBy: { $in: memberIds }, chatId: null });
 	if (unlinked > 0) print(`  ${unlinked} images by these members were never linked to a message, and are left out`);
 
-	if (process.env.WRITE !== 'yes') {
-		print('Nothing was written. Set WRITE=yes to copy it.');
+	if (!write) {
+		print('Nothing was written. Set WRITE=yes (in Compass: write = true) to copy it.');
 		return;
 	}
 
@@ -108,3 +115,4 @@ function migrate() {
 
 if (chatId) migrate();
 else listChats();
+})();
