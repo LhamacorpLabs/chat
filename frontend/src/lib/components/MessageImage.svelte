@@ -25,8 +25,9 @@
 
 	.image-wrapper {
 		position: relative;
-		display: inline-block;
-		max-width: 300px;
+		display: block;
+		width: fit-content;
+		max-width: 100%;
 		border-radius: var(--radius-sm);
 		overflow: hidden;
 		cursor: pointer;
@@ -58,15 +59,17 @@
 	}
 
 	.image-wrapper.fill .message-image {
+		width: 100%;
 		height: 100%;
+		object-fit: cover;
 		max-height: none;
 	}
 
+	/* A single image keeps its proportions and is never cropped. */
 	.message-image {
-		width: 100%;
+		max-width: 100%;
 		height: auto;
-		max-height: 250px;
-		object-fit: cover;
+		max-height: min(420px, 60vh);
 		display: block;
 	}
 
@@ -86,26 +89,5 @@
 
 	.image-wrapper:hover .image-overlay {
 		opacity: 1;
-	}
-
-	/* Mobile adjustments */
-	@media (max-width: 768px) {
-		.image-wrapper:not(.fill) {
-			max-width: 250px;
-		}
-
-		.image-wrapper:not(.fill) .message-image {
-			max-height: 200px;
-		}
-	}
-
-	@media (max-width: 480px) {
-		.image-wrapper:not(.fill) {
-			max-width: 200px;
-		}
-
-		.image-wrapper:not(.fill) .message-image {
-			max-height: 150px;
-		}
 	}
 </style>

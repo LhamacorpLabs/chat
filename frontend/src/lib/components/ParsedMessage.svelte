@@ -187,14 +187,19 @@
 {/if}
 
 <style>
+	/* Inline, so the bubble's time can share the last line. */
 	.message-text {
-		margin-bottom: 8px;
+		display: inline;
 		white-space: pre-wrap;
 		word-wrap: break-word;
 		overflow-wrap: break-word;
 	}
 
-	.message-images {
+	.message-images :global(.message-image-container:not(.fill)) {
+		margin: 0;
+	}
+
+	.message-text + .message-images {
 		margin-top: 8px;
 	}
 
@@ -204,7 +209,8 @@
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 4px;
-		max-width: 420px;
+		width: 420px;
+		max-width: 100%;
 	}
 
 	.tile {

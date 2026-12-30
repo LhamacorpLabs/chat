@@ -65,8 +65,10 @@
 		display: flex;
 		gap: 4px;
 		flex-wrap: wrap;
-		margin-top: 4px;
-		padding: 0 0.25rem;
+		/* Sits on the bubble's bottom edge. */
+		position: relative;
+		margin-top: -8px;
+		padding: 0 0.625rem;
 	}
 
 	.reactions-container.own-message {
@@ -98,7 +100,7 @@
 	}
 
 	.reaction-button.user-reacted {
-		background: var(--accent-subtle);
+		background: color-mix(in srgb, var(--accent) 18%, var(--panel-bg));
 		color: var(--accent);
 		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 	}
