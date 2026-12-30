@@ -50,6 +50,9 @@ export default defineConfig(({ mode }) => ({
 				}
 			},
 
+			// How often an open page looks for a newer deploy
+			version: { pollInterval: 5 * 60 * 1000 },
+
 			// Registered by the root layout, which leaves out the desktop app
 			serviceWorker: { register: false },
 
