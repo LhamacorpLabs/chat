@@ -6,6 +6,9 @@
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 
+	// The limit of the auth server.
+	const MAX_AVATAR_SIZE = 1024 * 1024;
+
 	interface Props {
 		onClose: () => void;
 	}
@@ -33,7 +36,7 @@
 		error = null;
 		if (!candidate) return;
 
-		const result = validateImageFile(candidate);
+		const result = validateImageFile(candidate, MAX_AVATAR_SIZE);
 		if (!result.isValid) {
 			error =
 				result.error?.type === 'too_large'

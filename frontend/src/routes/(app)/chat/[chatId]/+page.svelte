@@ -720,13 +720,12 @@
 			unsent = draft;
 
 			if (imagesToUpload.length > draft.imageIds.length) {
-				const uploadPromises = imagesToUpload.map(file =>
-					uploadImage(token, file)
-				);
-
 				try {
-					const uploadedImages = await Promise.all(uploadPromises);
-					draft.imageIds = uploadedImages.map(img => img.id);
+					// One by one: processing a photo takes the backend a lot of memory. If one fails,
+					// sending again continues there.
+					for (const file of imagesToUpload.slice(draft.imageIds.length)) {
+						draft.imageIds.push((await uploadImage(token, file)).id);
+					}
 				} catch (uploadErr) {
 					console.error('Failed to upload images:', uploadErr);
 
@@ -734,7 +733,7 @@
 
 					if (errorMessage.includes('413') ||
 						errorMessage.includes('NetworkError when attempting to fetch resource')) {
-						throw new Error('Image too large for server. Please use a smaller image (server has lower size limits than 1MB).', { cause: uploadErr });
+						throw new Error('Image too large. The limit is 5 MB and 40 megapixels.', { cause: uploadErr });
 					} else {
 						throw new Error('Failed to upload images: ' + (errorMessage || 'Unknown error'), { cause: uploadErr });
 					}

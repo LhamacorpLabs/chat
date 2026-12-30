@@ -9,6 +9,7 @@ const CHAT_API_URL = `${PUBLIC_CHAT_API_URL || 'http://localhost:8080'}/api/chat
 const IMAGE_API_URL = `${PUBLIC_CHAT_API_URL || 'http://localhost:8080'}/api/images`;
 
 const DEFAULT_TIMEOUT_MS = 15000;
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 // A single 401 isn't proof the session is dead (cold starts, clock skew). refreshToken()
 // only clears the session when the auth server rejects it, so redirect only if it did.
@@ -184,7 +185,8 @@ export async function uploadImage(token: string, file: File): Promise<{ id: stri
 	return apiFetch<{ id: string }>(token, IMAGE_API_URL, {
 		method: 'POST',
 		body: formData,
-		errorMessage: 'Failed to upload image'
+		errorMessage: 'Failed to upload image',
+		timeoutMs: UPLOAD_TIMEOUT_MS
 	});
 }
 

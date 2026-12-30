@@ -5,7 +5,8 @@ export const ALLOWED_IMAGE_TYPES = [
 	'image/gif'
 ] as const;
 
-export const MAX_FILE_SIZE = 1024 * 1024; // 1MB in bytes
+/** The same limit as in the backend (application.yml). */
+export const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 export interface FileValidationError {
 	type: 'invalid_type' | 'too_large' | 'no_file';
@@ -20,7 +21,7 @@ export interface FileValidationResult {
 /**
  * Validates an image file against allowed types and size constraints
  */
-export function validateImageFile(file: File): FileValidationResult {
+export function validateImageFile(file: File, maxSize = MAX_FILE_SIZE): FileValidationResult {
 	if (!file) {
 		return {
 			isValid: false,
@@ -43,14 +44,14 @@ export function validateImageFile(file: File): FileValidationResult {
 	}
 
 	// Check file size
-	if (file.size > MAX_FILE_SIZE) {
+	if (file.size > maxSize) {
 		const sizeInMB = (file.size / (1024 * 1024)).toFixed(2);
-		const maxSizeInMB = (MAX_FILE_SIZE / (1024 * 1024)).toFixed(0);
+		const maxSizeInMB = (maxSize / (1024 * 1024)).toFixed(0);
 		return {
 			isValid: false,
 			error: {
 				type: 'too_large',
-				message: `File too large (${sizeInMB}MB). Maximum size is ${maxSizeInMB}MB. Note: Server may have lower limits.`
+				message: `File too large (${sizeInMB}MB). Maximum size is ${maxSizeInMB}MB.`
 			}
 		};
 	}

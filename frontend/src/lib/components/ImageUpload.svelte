@@ -194,7 +194,7 @@
 				{/if}
 			</div>
 			<div class="upload-subtext">
-				JPEG, PNG, GIF • Max 1MB each • Server limits may apply
+				JPEG, PNG, GIF • Max 5MB each
 			</div>
 		</div>
 	</div>
