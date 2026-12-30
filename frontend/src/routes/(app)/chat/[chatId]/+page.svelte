@@ -33,6 +33,8 @@
 	import { sendRead } from '$lib/api/presence';
 	import { chatMuteStore } from '$lib/stores/chatMute';
 	import { hasReplyOrImages, formatMessageContent, parseMessageContent } from '$lib/utils/messageContent';
+	import { longpress } from '$lib/actions/longpress';
+	import MessageContextMenu from '$lib/components/MessageContextMenu.svelte';
 	import ReplyPreview from '$lib/components/ReplyPreview.svelte';
 	import EmojiPicker from '$lib/components/EmojiPicker.svelte';
 	import EmojiAutocomplete from '$lib/components/EmojiAutocomplete.svelte';
@@ -148,6 +150,9 @@
 	let replyingTo = $state<Message | null>(null);
 	let highlightedMessageId = $state<string | null>(null);
 	let selectedMessageIndex = $state(-1);
+
+	// The message pressed and held on a touch screen, with the bubble it was pressed on.
+	let pressed = $state<{ id: string; bubble: HTMLElement } | null>(null);
 
 	let favoriteMessageIds = new SvelteSet<string>();
 
@@ -986,6 +991,14 @@
 		openActionMenuId = null;
 	}
 
+	const pressedMessage = $derived(messages.find((m) => m.id === pressed?.id && m.message !== '[deleted message]'));
+
+	function openPressMenu(id: string, bubble: HTMLElement) {
+		if (messages.find((m) => m.id === id)?.message === '[deleted message]') return;
+		closeActionMenu();
+		pressed = { id, bubble };
+	}
+
 	// The text as shown in the bubble - without the reply:/image: lines
 	// that reply and image messages carry.
 	function getCopyableText(content: string): string {
@@ -1425,6 +1438,7 @@
 						{@const layout = messageLayout[index]}
 						{@const isDeleted = message.message === '[deleted message]'}
 						{@const isFavorite = favoriteMessageIds.has(message.id)}
+						{@const parsed = !isDeleted && hasReplyOrImages(message.message) ? parseMessageContent(message.message) : null}
 						{#if layout?.newDay}
 							<div class="day-divider" role="separator">
 								<span>{formatDayLabel(message.createdAt)}</span>
@@ -1443,26 +1457,22 @@
 								<div class="message-gutter">
 									{#if layout?.first}
 										<span class="message-avatar" aria-hidden="true"><Avatar userId={message.userId} name={message.username} /></span>
-									{:else}
-										<time class="gutter-time" datetime={message.createdAt}>{formatTime(message.createdAt)}</time>
 									{/if}
 								</div>
 							{/if}
 
 							<div class="message-body">
-								{#if layout?.first}
+								{#if layout?.first && !isOwnMessage}
 									<div class="message-header">
-										{#if !isOwnMessage}
-											<span class="message-user">{message.username}</span>
-										{/if}
-										<time class="message-time" datetime={message.createdAt} title={formatFullDateTime(message.createdAt)}>
-											{formatTime(message.createdAt)}
-										</time>
+										<span class="message-user">{message.username}</span>
 									</div>
 								{/if}
 
 								<div class="bubble-row">
-									<div class="message-bubble" title={layout?.first ? undefined : formatFullDateTime(message.createdAt)}>
+									<div class="message-bubble"
+									     class:has-images={!!parsed?.imageIds.length}
+									     class:media-only={!!parsed?.imageIds.length && !parsed.text && !parsed.replyToId}
+									     use:longpress={(bubble) => openPressMenu(message.id, bubble)}>
 										{#if isFavorite}
 											<span class="favorite-indicator" title="Favorited" aria-label="Favorited">
 												<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true">
@@ -1502,6 +1512,9 @@
 													</div>
 												{/if}
 											{/if}
+											<time class="message-time" datetime={message.createdAt} title={formatFullDateTime(message.createdAt)}>
+												{formatTime(message.createdAt)}
+											</time>
 										</div>
 									</div>
 
@@ -1609,6 +1622,25 @@
 			{/if}
 
 		</main>
+
+		{#if pressed && pressedMessage}
+			{@const message = pressedMessage}
+			{@const isOwn = message.username === $authStore.user?.username}
+			{@const ownReaction = reactionOf(message, memberNames, $authStore.user?.username)}
+			<MessageContextMenu
+				source={pressed.bubble}
+				{isOwn}
+				{ownReaction}
+				isFavorite={favoriteMessageIds.has(message.id)}
+				reactions={quickReactions}
+				onReact={(type) => updateMessageReaction(message.id, type === ownReaction ? undefined : type)}
+				onReply={() => handleReplyToMessage(message)}
+				onCopy={getCopyableText(message.message) ? () => handleCopyMessage(message) : undefined}
+				onFavorite={() => handleToggleFavorite(message.id)}
+				onDelete={isOwn ? () => handleDeleteMessage(message.id) : undefined}
+				onClose={() => (pressed = null)}
+			/>
+		{/if}
 
 		<footer class="message-input-area">
 			{#if sendError}
@@ -2191,20 +2223,6 @@
 		margin-top: 1.4375rem;
 	}
 
-	.gutter-time {
-		align-self: center;
-		font-size: 0.625rem;
-		color: var(--text-muted);
-		opacity: 0;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-		transition: opacity 0.12s ease;
-	}
-
-	.message-item:hover .gutter-time {
-		opacity: 1;
-	}
-
 	.message-body {
 		display: flex;
 		flex-direction: column;
@@ -2246,6 +2264,48 @@
 
 	.own-message .bubble-row {
 		flex-direction: row-reverse;
+	}
+
+	.message-time {
+		float: right;
+		margin: 0.4em -0.25rem -0.25rem 0.625rem;
+		line-height: 1.2;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
+	.own-message .message-time {
+		color: color-mix(in srgb, var(--bubble-own-text) 65%, transparent);
+	}
+
+	.message-content {
+		display: flow-root;
+	}
+
+	.message-bubble.has-images {
+		padding: 0.1875rem;
+	}
+
+	.has-images:not(.media-only) .message-time {
+		margin: 0.25rem 0.5rem 0.125rem;
+	}
+
+	.has-images:not(.media-only) :global(.message-text),
+	.has-images:not(.media-only) :global(.reply-preview) {
+		margin-inline: 0.625rem;
+		margin-top: 0.25rem;
+	}
+
+	.media-only .message-time {
+		position: absolute;
+		right: 0.625rem;
+		bottom: 0.625rem;
+		margin: 0;
+		padding: 0.125rem 0.4375rem;
+		border-radius: var(--radius-pill);
+		background: rgba(0, 0, 0, 0.6);
+		color: #fff;
+		pointer-events: none;
 	}
 
 	/* Bubble shape: fully rounded, with the corner nearest the author
@@ -2582,18 +2642,23 @@
 		display: none;
 	}
 
-	/* Touch devices have no hover: show a quiet, always-visible "more"
-	   button beside the bubble instead of the floating toolbar. */
+	/* Touch devices have no hover: actions open by pressing and holding a message. The "more"
+	   button stays in the page, out of sight, for screen readers and keyboards. */
 	@media (hover: none) {
+		.message-bubble {
+			-webkit-user-select: none;
+			user-select: none;
+			-webkit-touch-callout: none;
+		}
+
 		.message-actions,
 		.message-item:hover .message-actions,
 		.message-item.menu-open .message-actions,
 		.message-actions:focus-within {
-			position: static;
+			position: absolute;
 			opacity: 1;
 			transform: none;
 			transition: none;
-			pointer-events: auto;
 			padding: 0;
 			background: none;
 			border: none;
@@ -2605,8 +2670,11 @@
 		}
 
 		.menu-btn {
-			color: var(--text-muted);
-			opacity: 0.7;
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
 	}
 
@@ -3059,10 +3127,6 @@
 
 		.message-item.group-first {
 			margin-top: 0.75rem;
-		}
-
-		.gutter-time {
-			display: none;
 		}
 
 		.message-input-area {
