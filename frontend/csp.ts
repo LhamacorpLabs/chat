@@ -1,13 +1,21 @@
 // Content-Security-Policy, emitted by SvelteKit as a <meta> tag so that it also covers the
 // desktop app. Directives a meta tag can't carry (frame-ancestors) are set in nginx.conf.
 
-/** The origin of a configured server URL, falling back to the default the app itself uses. */
-function origin(url: string | undefined, fallback: string) {
-	// The cast satisfies SvelteKit's source type; any scheme and host work at runtime.
-	return new URL(url || fallback).origin as `https://${string}.${string}`;
+// The servers of this build. The Docker image is built without any: docker-entrypoint.sh adds them.
+// Development falls back to the defaults the app itself uses.
+function servers(env: Record<string, string | undefined>, development: boolean) {
+	return [
+		[env.PUBLIC_CHAT_API_URL, 'http://localhost:8080'],
+		[env.PUBLIC_AUTH_API_URL, 'https://auth.lhamacorp.com'],
+		[env.PUBLIC_MQTT_BROKER_URL, 'ws://localhost:9001']
+	]
+		.map(([url, fallback]) => url || (development ? fallback : undefined))
+		.filter((url) => url !== undefined)
+		// The cast satisfies SvelteKit's source type; any scheme and host work at runtime.
+		.map((url) => new URL(url).origin as `https://${string}.${string}`);
 }
 
-export function contentSecurityPolicy(env: Record<string, string | undefined>) {
+export function contentSecurityPolicy(env: Record<string, string | undefined>, development: boolean) {
 	return {
 		mode: 'hash' as const,
 		directives: {
@@ -26,9 +34,7 @@ export function contentSecurityPolicy(env: Record<string, string | undefined>) {
 				// The image viewer fetches data: and blob: URLs to save and share them.
 				'data:' as const,
 				'blob:' as const,
-				origin(env.PUBLIC_CHAT_API_URL, 'http://localhost:8080'),
-				origin(env.PUBLIC_AUTH_API_URL, 'https://auth.lhamacorp.com'),
-				origin(env.PUBLIC_MQTT_BROKER_URL, 'ws://localhost:9001'),
+				...servers(env, development),
 				// The download page looks up the latest release.
 				'https://api.github.com' as const
 			],

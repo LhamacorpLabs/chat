@@ -8,10 +8,13 @@ const CACHE = `chat-${version}`;
 const SHELL = new URL('/', self.location.origin).href;
 
 const url = (path: string) => new URL(path, self.location.href).href;
+// The server URLs. Part of no build, so it isn't in the lists below.
+const ENV = url('/_app/env.js');
 const staticFiles = new Set(assets.map((file) => url(file.path)));
 // Code and styles are needed to start; emotes and other media are cached when first shown.
 const precache = [
 	SHELL,
+	ENV,
 	...staticFiles,
 	...immutable.map((file) => url(file.path)).filter((href) => /\.(js|css)$/.test(href))
 ];
@@ -39,6 +42,8 @@ self.addEventListener('fetch', (event) => {
 	} else if (request.mode === 'navigate') {
 		// Every route is served by the same page, so one copy covers them all.
 		event.respondWith(networkFirst(request, SHELL));
+	} else if (request.url === ENV) {
+		event.respondWith(networkFirst(request, ENV));
 	} else if (staticFiles.has(request.url.split('?')[0])) {
 		event.respondWith(networkFirst(request, request.url.split('?')[0]));
 	}

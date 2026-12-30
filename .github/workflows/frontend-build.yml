@@ -7,13 +7,6 @@ on:
       - 'frontend/**'
       - '.github/workflows/frontend-build.yml'
 
-env:
-  PUBLIC_CHAT_API_URL: https://chat-be.lhamacorp.com
-  PUBLIC_AUTH_API_URL: https://auth.lhamacorp.com
-  PUBLIC_AUTH_UI_URL: https://login.lhamacorp.com
-  PUBLIC_MQTT_BROKER_URL: wss://mqtt.lhamacorp.com
-  PUBLIC_REALTIME_MODE: mqtt
-
 # One job so dependencies are installed once (a separate build job used to
 # repeat checkout, Node setup and `npm ci`, roughly doubling the run time).
 jobs:

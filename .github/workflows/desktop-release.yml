@@ -14,11 +14,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PUBLIC_CHAT_API_URL: https://chat-be.lhamacorp.com
+  PUBLIC_CHAT_API_URL: https://chat-api.lhamacorp.com
   PUBLIC_AUTH_API_URL: https://auth.lhamacorp.com
   PUBLIC_AUTH_UI_URL: https://login.lhamacorp.com
   PUBLIC_MQTT_BROKER_URL: wss://mqtt.lhamacorp.com
-  PUBLIC_REALTIME_MODE: mqtt
 
 jobs:
   version:

@@ -81,11 +81,6 @@ jobs:
           docker buildx create --use
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
-            --build-arg PUBLIC_CHAT_API_URL=https://chat-be.lhamacorp.com \
-            --build-arg PUBLIC_AUTH_API_URL=https://auth.lhamacorp.com \
-            --build-arg PUBLIC_AUTH_UI_URL=https://login.lhamacorp.com \
-            --build-arg PUBLIC_MQTT_BROKER_URL=wss://mqtt.lhamacorp.com \
-            --build-arg PUBLIC_REALTIME_MODE=mqtt \
             --build-arg APP_VERSION=${{ needs.version.outputs.version }} \
             -t lhamacorp/chat-client:latest . --push
 
