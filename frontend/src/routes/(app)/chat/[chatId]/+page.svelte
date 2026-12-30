@@ -2651,6 +2651,19 @@
 			-webkit-touch-callout: none;
 		}
 
+		/* Sinks under the finger. The delay keeps taps and scrolls still; only this state has a
+		   transition, so it is back to full size at once when the press ends. */
+		.message-bubble:global([data-holding]) {
+			transform: scale(0.94);
+			transition: transform 0.35s cubic-bezier(0.3, 0, 0.6, 1) 0.1s;
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.message-bubble:global([data-holding]) {
+				transform: none;
+			}
+		}
+
 		.message-actions,
 		.message-item:hover .message-actions,
 		.message-item.menu-open .message-actions,

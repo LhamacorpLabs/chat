@@ -128,21 +128,63 @@
 		-webkit-user-select: none;
 		user-select: none;
 		-webkit-touch-callout: none;
-		animation: appear 0.16s ease-out;
 	}
 
 	.stack.own {
 		align-items: flex-end;
 	}
 
-	@keyframes appear {
+	/* The bubble springs back up as the reactions and menu grow out of it. */
+	.preview {
+		animation: lift 0.34s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+	}
+
+	.reactions {
+		transform-origin: 0 100%;
+		animation: grow 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+	}
+
+	.menu {
+		transform-origin: 0 0;
+		animation: grow 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) 0.04s both;
+	}
+
+	.own .reactions {
+		transform-origin: 100% 100%;
+	}
+
+	.own .menu {
+		transform-origin: 100% 0;
+	}
+
+	.backdrop {
+		animation: fade 0.2s ease-out;
+	}
+
+	@keyframes lift {
+		from {
+			transform: scale(0.94);
+		}
+	}
+
+	@keyframes grow {
+		from {
+			opacity: 0;
+			transform: scale(0.4);
+		}
+	}
+
+	@keyframes fade {
 		from {
 			opacity: 0;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.stack {
+		.backdrop,
+		.preview,
+		.reactions,
+		.menu {
 			animation: none;
 		}
 	}
