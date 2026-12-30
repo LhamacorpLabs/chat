@@ -1,147 +1,176 @@
 package com.lhamacorp.lhamachat.service.message;
 
-import com.github.f4b6a3.ulid.Ulid;
+import com.lhamacorp.lhamachat.api.message.dto.ChangesResponse;
 import com.lhamacorp.lhamachat.api.message.dto.MessageResponse;
 import com.lhamacorp.lhamachat.api.message.dto.PagedMessageResponse;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;
+import com.lhamacorp.lhamachat.domain.message.ChatEntry;
 import com.lhamacorp.lhamachat.domain.message.Message;
+import com.lhamacorp.lhamachat.domain.message.ReactionType;
 import com.lhamacorp.lhamachat.exception.BadRequestException;
+import com.lhamacorp.lhamachat.exception.ConflictException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
-import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.image.ImageService;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
-
-import static com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid;
-import static java.time.Instant.now;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 @Service
 public class MessageService {
 
+    static final int MAX_CHANGES = 200;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_MESSAGE_LENGTH = 10_000;
     private static final String DELETED_MESSAGE = "[deleted message]";
+    private static final Pattern UUID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
 
-    private final MessageRepository repository;
+    private final ChatLog log;
     private final ChatService chatService;
     private final MessageDecryptionService encryptService;
-
     private final ImageService imageService;
 
-    public MessageService(MessageRepository repository,
+    public MessageService(ChatLog log,
                           ChatService chatService,
                           MessageDecryptionService encryptService,
                           ImageService imageService) {
-        this.repository = repository;
+        this.log = log;
         this.chatService = chatService;
         this.encryptService = encryptService;
         this.imageService = imageService;
     }
 
-    public MessageResponse get(String chatId, String messageId) {
-        Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
-        Message message = repository.findById(messageId)
-                .filter(m -> chatId.equals(m.chatId()))
-                .orElseThrow(() -> new NotFoundException("Message not found"));
-
-        return toResponse(message, encryptService.getDecryptedMessage(message, chatId), chat);
+    /** {@code isNew} is false when the device repeated a message that was already saved. */
+    public record Sent(MessageResponse message, boolean isNew) {
     }
 
-    public PagedMessageResponse get(String chatId, int limit, String before, String after) {
+    public MessageResponse get(String chatId, String messageId) {
         Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
+        return current(chat, messageId);
+    }
 
+    /** The messages before the one numbered {@code before}, or the newest ones. */
+    public PagedMessageResponse page(String chatId, int limit, Long before) {
+        Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
         if (limit < 1) {
             throw new BadRequestException("limit must be at least 1");
         }
         limit = Math.min(limit, MAX_PAGE_SIZE);
-        Pageable pageable = PageRequest.of(0, limit + 1);
 
-        // Cursors are message ids; timestamp cursors from older clients still work.
-        List<Message> messages;
-        boolean hasMore;
-
-        if (after != null) {
-            messages = Ulid.isValid(after)
-                    ? repository.findByChatIdAndIdGreaterThanOrderByIdAsc(chatId, normalizeUlid(after), pageable)
-                    : repository.findByChatIdAndCreatedAtGreaterThanOrderByCreatedAtAscIdAsc(chatId, parseTimestampCursor(after), pageable);
-            hasMore = messages.size() > limit;
-            // Keep the messages nearest the cursor, returned newest first.
-            messages = new ArrayList<>(messages.subList(0, Math.min(limit, messages.size())));
-            Collections.reverse(messages);
-        } else {
-            if (before != null) {
-                messages = Ulid.isValid(before)
-                        ? repository.findByChatIdAndIdLessThanOrderByIdDesc(chatId, normalizeUlid(before), pageable)
-                        : repository.findByChatIdAndCreatedAtLessThanOrderByCreatedAtDescIdDesc(chatId, parseTimestampCursor(before), pageable);
-            } else {
-                messages = repository.findByChatIdOrderByIdDesc(chatId, pageable);
-            }
-            hasMore = messages.size() > limit;
-            messages = messages.subList(0, Math.min(limit, messages.size()));
-        }
-
-        List<MessageResponse> responses = messages.stream()
-                .map(message -> toResponse(message, encryptService.getDecryptedMessage(message, chatId), chat))
-                .toList();
-
-        if (responses.isEmpty()) {
-            return new PagedMessageResponse(responses, null, null, hasMore);
-        }
-        return new PagedMessageResponse(responses, responses.getLast().id(), responses.getFirst().id(), hasMore);
+        long version = log.last(chatId);
+        List<Message> messages = log.messagesBefore(chatId, before, limit + 1);
+        boolean hasMore = messages.size() > limit;
+        return new PagedMessageResponse(
+                messages.stream().limit(limit).map(message -> toResponse(message, version, chat)).toList(),
+                version, hasMore);
     }
 
-    public MessageResponse save(String chatId, String message) {
-        if (message == null || message.isBlank()) {
+    /** The messages sent or changed since the entry numbered {@code after}, as they are now. */
+    public ChangesResponse changes(String chatId, long after) {
+        Chat chat = chatService.validateChatMembership(chatId, UserContextHolder.get().id());
+
+        // Read before the messages: whatever changes in the meantime has a higher number.
+        long version = log.last(chatId);
+        List<ChatEntry> entries = log.entries(chatId, after, version, MAX_CHANGES + 1);
+        if (entries.size() > MAX_CHANGES || after > version) {
+            return new ChangesResponse(List.of(), version, true);
+        }
+        List<String> changed = entries.stream().map(ChatEntry::messageId).distinct().toList();
+        return new ChangesResponse(
+                log.findAll(changed).stream().map(message -> toResponse(message, version, chat)).toList(),
+                version, false);
+    }
+
+    /** Safe to repeat with the same id until it is answered: the message is saved only once. */
+    public Sent send(String chatId, String id, String text) {
+        if (id == null || !UUID.matcher(id).matches()) {
+            throw new BadRequestException("id must be a lowercase UUID");
+        }
+        if (text == null || text.isBlank()) {
             throw new BadRequestException("message must not be empty");
         }
-        if (message.length() > MAX_MESSAGE_LENGTH) {
+        if (text.length() > MAX_MESSAGE_LENGTH) {
             throw new BadRequestException("message must be at most " + MAX_MESSAGE_LENGTH + " characters");
         }
 
         String userId = UserContextHolder.get().id();
         Chat chat = chatService.validateChatMembership(chatId, userId);
 
-        Instant now = now();
-        Message saved = repository.save(new Message(getMonotonicUlid().toString(), chatId, userId, encryptService.encryptMessage(message, chatId), now));
-        imageService.attach(message, chatId, saved.id(), userId);
-        chatService.updateLastMessage(chatId, now);
+        // MongoDB keeps milliseconds only.
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Optional<Message> added = log.add(new Message(id, chatId, 0, userId,
+                encryptService.encryptMessage(text, chatId), Map.of(), now));
 
-        return toResponse(saved, message, chat);
+        MessageResponse message = added.map(saved -> toResponse(saved, saved.n(), chat))
+                .orElseGet(() -> alreadySent(chat, id, userId));
+        imageService.attach(message.message(), chatId, id, userId);
+        chatService.advance(chatId, message.version(), message.createdAt());
+
+        return new Sent(message, added.isPresent());
     }
 
-    @CacheEvict(value = "decryptedMessages", key = "#messageId")
     public MessageResponse delete(String chatId, String messageId) {
         String userId = UserContextHolder.get().id();
         Chat chat = chatService.validateChatMembership(chatId, userId);
+        if (!userId.equals(find(chatId, messageId).userId())) {
+            throw new NotFoundException("Message not found");
+        }
 
-        Message updated = repository.findById(messageId)
-                .filter(m -> chatId.equals(m.chatId()))
-                .filter(m -> m.userId().equals(userId))
-                .map(m -> repository.save(new Message(
-                        m.id(),
-                        m.chatId(),
-                        m.userId(),
-                        encryptService.encryptMessage(DELETED_MESSAGE, chatId),
-                        m.createdAt()
-                ))).orElseThrow(() -> new NotFoundException("Message not found"));
-        imageService.deleteForMessage(chatId, updated.id());
-
-        return toResponse(updated, DELETED_MESSAGE, chat);
+        MessageResponse deleted = change(chat, messageId,
+                Update.update("message", encryptService.encryptMessage(DELETED_MESSAGE, chatId)));
+        imageService.deleteForMessage(chatId, messageId);
+        return deleted;
     }
 
-    private static MessageResponse toResponse(Message message, String content, Chat chat) {
-        return new MessageResponse(message.id(), message.chatId(), message.userId(),
-                mapUsername(message.userId(), chat), content, message.createdAt());
+    /** Sets the user's reaction to a message, or removes it if {@code type} is null. */
+    public MessageResponse react(String chatId, String messageId, String type) {
+        String userId = UserContextHolder.get().id();
+        Chat chat = chatService.validateChatMembership(chatId, userId);
+
+        String reaction = "reactions." + userId;
+        return change(chat, messageId, type == null
+                ? new Update().unset(reaction)
+                : Update.update(reaction, parseType(type)));
+    }
+
+    private MessageResponse change(Chat chat, String messageId, Update update) {
+        long n = log.change(chat.id(), messageId, update).orElseThrow(() -> new NotFoundException("Message not found"));
+        // Read again after taking the number, so it includes every change with a lower one.
+        MessageResponse changed = toResponse(find(chat.id(), messageId), n, chat);
+        chatService.advance(chat.id(), n, null);
+        return changed;
+    }
+
+    private MessageResponse alreadySent(Chat chat, String id, String userId) {
+        Message saved = log.find(id)
+                .filter(message -> message.chatId().equals(chat.id()) && message.userId().equals(userId))
+                .orElseThrow(() -> new ConflictException("This message id is already in use"));
+        return current(chat, saved.id());
+    }
+
+    private MessageResponse current(Chat chat, String messageId) {
+        long version = log.last(chat.id());
+        return toResponse(find(chat.id(), messageId), version, chat);
+    }
+
+    private Message find(String chatId, String messageId) {
+        return log.find(messageId)
+                .filter(message -> chatId.equals(message.chatId()))
+                .orElseThrow(() -> new NotFoundException("Message not found"));
+    }
+
+    private MessageResponse toResponse(Message message, long version, Chat chat) {
+        return new MessageResponse(message.id(), message.chatId(), message.n(), version, message.userId(),
+                mapUsername(message.userId(), chat), encryptService.getDecryptedMessage(message),
+                message.reactions(), message.createdAt());
     }
 
     private static String mapUsername(String userId, Chat chat) {
@@ -152,15 +181,11 @@ public class MessageService {
                 .orElse("[ex-member]");
     }
 
-    private static String normalizeUlid(String cursor) {
-        return Ulid.from(cursor).toString();
-    }
-
-    private static Instant parseTimestampCursor(String cursor) {
+    private static ReactionType parseType(String type) {
         try {
-            return Instant.parse(cursor);
-        } catch (Exception e) {
-            throw new BadRequestException("Invalid cursor");
+            return ReactionType.valueOf(type);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Unknown reaction type: " + type);
         }
     }
 

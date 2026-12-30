@@ -4,8 +4,6 @@ import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
-import com.lhamacorp.lhamachat.domain.message.Message;
-import com.lhamacorp.lhamachat.domain.message.ReactMessage;
 import com.lhamacorp.lhamachat.support.MongoTestDatabase;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,10 +53,6 @@ class MongoIndexesTest {
     void createsIndexesForTheRepositoryQueries() {
         indexes.ensureIndexes();
 
-        assertTrue(indexKeys(Message.class).contains("{\"chatId\": 1, \"_id\": 1}"), indexKeys(Message.class).toString());
-        assertTrue(indexKeys(Message.class).contains("{\"chatId\": 1, \"createdAt\": 1}"));
-        assertTrue(indexKeys(ReactMessage.class).contains("{\"chatId\": 1, \"messageId\": 1, \"userId\": 1}"));
-        assertTrue(indexKeys(ReactMessage.class).contains("{\"messageId\": 1, \"userId\": 1}"));
         assertTrue(indexKeys(FavoriteMessage.class).contains("{\"chatId\": 1, \"userId\": 1}"));
         assertTrue(indexKeys(FavoriteMessage.class).contains("{\"messageId\": 1, \"userId\": 1}"));
         assertTrue(isUnique(Invitation.class, "{\"code\": 1}"));
@@ -84,19 +78,5 @@ class MongoIndexesTest {
         assertFalse(isUnique(Invitation.class, "{\"code\": 1}"));
         assertTrue(indexKeys(Invitation.class).contains("{\"chatId\": 1, \"status\": 1}"));
         assertTrue(indexKeys(Chat.class).contains("{\"members\": 1}"));
-    }
-
-    @Test
-    void messagePageQueryUsesTheIndex() {
-        indexes.ensureIndexes();
-        mongo.save(new Message("01A", "c1", "u1", "enc", Instant.now()));
-
-        Document plan = mongo.getCollection("messages")
-                .find(new Document("chatId", "c1").append("_id", new Document("$lt", "01Z")))
-                .sort(new Document("_id", -1))
-                .limit(51)
-                .explain();
-
-        assertTrue(plan.toJson().contains("\"indexName\": \"chatId_1__id_1\""), plan.toJson());
     }
 }

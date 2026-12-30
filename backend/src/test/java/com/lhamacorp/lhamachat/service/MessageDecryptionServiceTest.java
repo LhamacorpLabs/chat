@@ -35,11 +35,11 @@ class MessageDecryptionServiceTest {
         String encryptedMessage = "encrypted-content";
         String decryptedMessage = "decrypted-content";
 
-        Message message = new Message(messageId, chatId, "user-1", encryptedMessage, Instant.now());
+        Message message = new Message(messageId, chatId, 1, "user-1", encryptedMessage, null, Instant.now());
         when(encryptionService.decryptMessage(encryptedMessage, chatId)).thenReturn(decryptedMessage);
 
         // when
-        String result = messageDecryptionService.getDecryptedMessage(message, chatId);
+        String result = messageDecryptionService.getDecryptedMessage(message);
 
         // then
         assertEquals(decryptedMessage, result);

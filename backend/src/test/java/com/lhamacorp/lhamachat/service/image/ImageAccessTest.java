@@ -3,11 +3,9 @@ package com.lhamacorp.lhamachat.service.image;
 import com.lhamacorp.lhamachat.context.UserContext;
 import com.lhamacorp.lhamachat.context.UserContextHolder;
 import com.lhamacorp.lhamachat.domain.image.Image;
-import com.lhamacorp.lhamachat.domain.message.Message;
 import com.lhamacorp.lhamachat.exception.ForbiddenException;
 import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.image.ImageRepository;
-import com.lhamacorp.lhamachat.repository.message.MessageRepository;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.message.EncryptionService;
 import com.lhamacorp.lhamachat.support.MongoTestDatabase;
@@ -42,19 +40,16 @@ class ImageAccessTest {
 
     private MongoTemplate mongo;
     private ImageRepository images;
-    private MessageRepository messages;
     private ImageService service;
 
     @BeforeEach
     void setUp() {
         mongo = MongoTestDatabase.newTemplate("image-access-test");
         mongo.dropCollection(Image.class);
-        mongo.dropCollection(Message.class);
         MongoRepositoryFactory factory = new MongoRepositoryFactory(mongo);
         images = factory.getRepository(ImageRepository.class,
                 org.springframework.data.repository.core.support.RepositoryComposition.RepositoryFragments
                         .just(new com.lhamacorp.lhamachat.repository.image.ImageRepositoryCustomImpl(mongo)));
-        messages = factory.getRepository(MessageRepository.class);
 
         ImageProcessor processor = mock(ImageProcessor.class);
         when(processor.validateAndProcess(any())).thenReturn(CONTENT);
@@ -128,40 +123,6 @@ class ImageAccessTest {
 
         assertFalse(images.existsById(id));
         assertThrows(NotFoundException.class, () -> service.get(id));
-    }
-
-    @Test
-    void migrationLinksAndEncryptsOlderImagesOnce() {
-        Instant now = Instant.now();
-        mongo.save(new Image("old", CONTENT, Map.of(), "alice", now, null, null, null));
-        mongo.save(new Image("orphan", CONTENT, Map.of(), "alice", now, null, null, null));
-        messages.save(new Message("m0", "other-chat", "mallory", encryption.encryptMessage("image:old", "other-chat"), now));
-        messages.save(new Message("m1", CHAT, "alice", encryption.encryptMessage("image:old", CHAT), now));
-        ImageMigration migration = new ImageMigration(images, messages, encryption, cipher);
-
-        migration.migrate();
-        String encrypted = images.findById("old").orElseThrow().content();
-        migration.migrate();
-
-        Image old = images.findById("old").orElseThrow();
-        assertEquals(CHAT, old.chatId());
-        assertEquals("m1", old.messageId());
-        assertEquals(encrypted, old.content());
-        assertEquals(CONTENT, cipher.decrypt(old.content(), "old"));
-        assertNull(images.findById("orphan").orElseThrow().chatId());
-        assertEquals(Boolean.TRUE, images.findById("orphan").orElseThrow().encrypted());
-    }
-
-    @Test
-    void migrationWithoutAMasterKeyLinksButDoesNotEncrypt() {
-        mongo.save(new Image("old", CONTENT, Map.of(), "alice", Instant.now(), null, null, null));
-        EncryptionService unconfigured = new EncryptionService("");
-
-        new ImageMigration(images, messages, unconfigured, new ImageCipher(unconfigured)).migrate();
-
-        Image old = images.findById("old").orElseThrow();
-        assertEquals(CONTENT, old.content());
-        assertEquals(Boolean.FALSE, old.encrypted());
     }
 
 }

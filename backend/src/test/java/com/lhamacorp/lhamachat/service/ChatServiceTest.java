@@ -12,8 +12,7 @@ import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.image.ImageRepository;
 import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
-import com.lhamacorp.lhamachat.repository.message.MessageRepository;
-import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
+import com.lhamacorp.lhamachat.service.message.ChatLog;
 import com.lhamacorp.lhamachat.service.chat.ChatService;
 import com.lhamacorp.lhamachat.service.invitation.InvitationService;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,13 +37,10 @@ class ChatServiceTest {
     private ChatRepository chatRepository;
 
     @Mock
-    private MessageRepository messageRepository;
+    private ChatLog chatLog;
 
     @Mock
     private InvitationService invitationService;
-
-    @Mock
-    private ReactMessageRepository reactRepository;
 
     @Mock
     private FavoriteMessageRepository favoriteRepository;
@@ -60,8 +56,8 @@ class ChatServiceTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        chatService = new ChatService(chatRepository, messageRepository, invitationService,
-                reactRepository, favoriteRepository, imageRepository, readPositionRepository);
+        chatService = new ChatService(chatRepository, chatLog, invitationService,
+                favoriteRepository, imageRepository, readPositionRepository);
     }
 
     @Test
@@ -73,7 +69,7 @@ class ChatServiceTest {
         UserContext userContext = new UserContext(userId, username, emptyList());
 
         List<Chat> expectedChats = List.of(
-                new Chat("chat-1", "Chat 1", List.of(member), userId, Instant.now(), Instant.now(), null)
+                new Chat("chat-1", "Chat 1", List.of(member), userId, Instant.now(), Instant.now(), null, 0L)
         );
 
         // when
@@ -99,7 +95,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
+        Chat expectedChat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null, 0L);
 
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
@@ -151,7 +147,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null, 0L);
         InvitationResponse expectedResponse = new InvitationResponse("inv-123", "ABC12345", chatId, "Test Chat", Instant.now(), InvitationStatus.ACTIVE, userId, null);
 
         // when
@@ -178,7 +174,7 @@ class ChatServiceTest {
         Member member = new Member(userId, username);
         UserContext userContext = new UserContext(userId, username, emptyList());
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), userId, Instant.now(), Instant.now(), null, 0L);
 
         // when
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
@@ -189,7 +185,7 @@ class ChatServiceTest {
             chatService.delete(chatId);
 
             // then
-            verify(messageRepository).deleteByChatId(chatId);
+            verify(chatLog).deleteChat(chatId);
             verify(chatRepository).deleteById(chatId);
             verify(imageRepository).deleteByChatId(chatId);
         }
@@ -203,7 +199,7 @@ class ChatServiceTest {
         String otherUserId = "other-user";
         Member member = new Member(otherUserId, "other");
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), otherUserId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), otherUserId, Instant.now(), Instant.now(), null, 0L);
         when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
 
         // when & then
@@ -220,7 +216,7 @@ class ChatServiceTest {
         String ownerId = "owner-456";
         Member member = new Member(ownerId, "owner");
 
-        Chat chat = new Chat(chatId, "Test Chat", List.of(member), ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(member), ownerId, Instant.now(), Instant.now(), null, 0L);
         when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
 
         // when & then
@@ -242,7 +238,7 @@ class ChatServiceTest {
         Member memberToRemove = new Member(memberToRemoveId, "removeMe");
 
         List<Member> members = new ArrayList<>(List.of(owner, member, memberToRemove));
-        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null, 0L);
 
         UserContext ownerContext = new UserContext(ownerId, "owner", emptyList());
 
@@ -252,7 +248,7 @@ class ChatServiceTest {
 
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(chatRepository.removeMember(eq(chatId), eq(memberToRemoveId), any()))
-                    .thenReturn(Optional.of(new Chat(chatId, "Test Chat", List.of(owner, member), ownerId, Instant.now(), Instant.now(), null)));
+                    .thenReturn(Optional.of(new Chat(chatId, "Test Chat", List.of(owner, member), ownerId, Instant.now(), Instant.now(), null, 0L)));
 
             Chat result = chatService.removeMemberOrLeave(chatId, memberToRemoveId);
 
@@ -279,7 +275,7 @@ class ChatServiceTest {
         Member member = new Member(memberId, "member");
 
         List<Member> members = new ArrayList<>(List.of(owner, member));
-        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null, 0L);
 
         UserContext memberContext = new UserContext(memberId, "member", emptyList());
 
@@ -289,7 +285,7 @@ class ChatServiceTest {
 
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(chatRepository.removeMember(eq(chatId), eq(memberId), any()))
-                    .thenReturn(Optional.of(new Chat(chatId, "Test Chat", List.of(owner), ownerId, Instant.now(), Instant.now(), null)));
+                    .thenReturn(Optional.of(new Chat(chatId, "Test Chat", List.of(owner), ownerId, Instant.now(), Instant.now(), null, 0L)));
 
             Chat result = chatService.removeMemberOrLeave(chatId, memberId);
 
@@ -317,7 +313,7 @@ class ChatServiceTest {
         Member otherMember = new Member(otherMemberId, "otherMember");
 
         List<Member> members = new ArrayList<>(List.of(owner, member, otherMember));
-        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null, 0L);
 
         UserContext memberContext = new UserContext(memberId, "member", emptyList());
 
@@ -347,7 +343,7 @@ class ChatServiceTest {
         Member member = new Member(memberId, "member");
 
         List<Member> members = new ArrayList<>(List.of(owner, member));
-        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null, 0L);
 
         UserContext memberContext = new UserContext(memberId, "member", emptyList());
 
@@ -375,7 +371,7 @@ class ChatServiceTest {
         Member owner = new Member(ownerId, "owner");
 
         List<Member> members = new ArrayList<>(List.of(owner));
-        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", members, ownerId, Instant.now(), Instant.now(), null, 0L);
 
         UserContext ownerContext = new UserContext(ownerId, "owner", emptyList());
 
@@ -410,7 +406,7 @@ class ChatServiceTest {
     void testDeleteChatRemovesEverythingThatBelongsToIt() {
         String chatId = "chat-123";
         String ownerId = "owner-1";
-        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member(ownerId, "owner")), ownerId, Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member(ownerId, "owner")), ownerId, Instant.now(), Instant.now(), null, 0L);
 
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(new UserContext(ownerId, "owner", emptyList()));
@@ -419,21 +415,20 @@ class ChatServiceTest {
             chatService.delete(chatId);
         }
 
-        verify(reactRepository).deleteByChatId(chatId);
         verify(favoriteRepository).deleteByChatId(chatId);
         verify(invitationService).deleteForChat(chatId);
         verify(imageRepository).deleteByChatId(chatId);
 
         // The chat goes last, so a failed delete can be retried by the owner.
-        InOrder order = inOrder(messageRepository, chatRepository);
-        order.verify(messageRepository).deleteByChatId(chatId);
+        InOrder order = inOrder(chatLog, chatRepository);
+        order.verify(chatLog).deleteChat(chatId);
         order.verify(chatRepository).deleteById(chatId);
     }
 
     @Test
     void testDeleteChatByNonOwnerDeletesNothing() {
         String chatId = "chat-123";
-        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null, 0L);
 
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(new UserContext("member-1", "member", emptyList()));
@@ -442,15 +437,15 @@ class ChatServiceTest {
             assertThrows(ForbiddenException.class, () -> chatService.delete(chatId));
         }
 
-        verifyNoInteractions(reactRepository, favoriteRepository, imageRepository, invitationService);
-        verify(messageRepository, never()).deleteByChatId(any());
+        verifyNoInteractions(favoriteRepository, imageRepository, invitationService);
+        verify(chatLog, never()).deleteChat(any());
         verify(chatRepository, never()).deleteById(any());
     }
 
     @Test
     void testNonOwnerCannotCreateOrListInvitations() {
         String chatId = "chat-123";
-        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null);
+        Chat chat = new Chat(chatId, "Test Chat", List.of(new Member("owner-1", "owner"), new Member("member-1", "member")), "owner-1", Instant.now(), Instant.now(), null, 0L);
 
         try (MockedStatic<UserContextHolder> mockedHolder = mockStatic(UserContextHolder.class)) {
             mockedHolder.when(UserContextHolder::get).thenReturn(new UserContext("member-1", "member", emptyList()));
