@@ -12,6 +12,7 @@ export interface Chat {
 	createdAt: string;
 	updatedAt: string;
 	lastMessageAt: string | null; // Timestamp of the last message, null if no messages
+	version: number; // Number of the last thing that happened in the chat, 0 if nothing did
 }
 
 export interface CreateChatRequest {
@@ -19,12 +20,6 @@ export interface CreateChatRequest {
 }
 
 export type ChatsResponse = Chat[];
-
-// Chat metadata response for efficient polling
-export interface ChatMetadata {
-	id: string;
-	lastMessageAt: string | null;
-}
 
 // Image attachment types
 export interface ImageMetadata {
@@ -43,14 +38,6 @@ export interface ImageAttachment {
 // Reaction related types
 export type ReactionType = 'FUNNY' | 'LIKE' | 'LOVE';
 
-export interface MessageReaction {
-	chatId: string;
-	messageId: string;
-	userId: string;
-	type: ReactionType;
-	createdAt: string;
-}
-
 export interface ReactionSummary {
 	type: ReactionType;
 	count: number;
@@ -64,24 +51,30 @@ export interface ReactionSummary {
 export interface Message {
 	id: string;
 	chatId: string;
+	n: number; // Its number in the chat: messages are shown in this order
+	version: number; // Of two copies, the one with the higher version is newer
 	userId: string;
 	username: string;
 	message: string;
 	images?: ImageAttachment[]; // Optional array of image attachments
-	reactions?: ReactionSummary[]; // Optional array of reaction summaries grouped by type
+	reactions: Record<string, ReactionType>; // By user id
 	createdAt: string;
 }
 
-export type MessagesResponse = Message[];
-
 export interface PagedMessageResponse {
-	messages: Message[];
-	nextCursor: string | null;      // Use this cursor to get older messages (before)
-	prevCursor: string | null;      // Use this cursor to get newer messages (after)
-	hasMore: boolean;               // True if there are more messages to load
+	messages: Message[]; // Newest first
+	version: number; // Number of the last thing that happened in the chat when this was read
+	hasMore: boolean; // True if there are older messages
+}
+
+export interface ChangesResponse {
+	messages: Message[]; // Sent or changed since the number asked for
+	version: number;
+	tooMany: boolean; // No messages included: load the newest page instead
 }
 
 export interface SendMessageRequest {
+	id: string; // Made here, and the same when sending again
 	message: string;
 }
 

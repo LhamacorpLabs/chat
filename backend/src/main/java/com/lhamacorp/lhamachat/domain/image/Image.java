@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * {@code chatId} and {@code messageId} are set once a message references the image; until then
- * only the uploader can read it. {@code encrypted} is null for images stored before encryption.
+ * only the uploader can read it. {@code encrypted} says whether the content is.
  */
 @Document("images")
 public record Image(@Id String id,

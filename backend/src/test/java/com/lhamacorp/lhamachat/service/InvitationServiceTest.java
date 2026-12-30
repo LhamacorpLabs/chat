@@ -50,7 +50,7 @@ class InvitationServiceTest {
         String chatName = "Test Chat";
         String generatedCode = "ABC12345";
 
-        Chat chat = new Chat(chatId, chatName, List.of(new Member(userId, "User")), userId, now(), now(), null);
+        Chat chat = new Chat(chatId, chatName, List.of(new Member(userId, "User")), userId, now(), now(), null, 0L);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when
@@ -90,7 +90,7 @@ class InvitationServiceTest {
         String chatName = "Test Chat";
 
         Invitation invitation = new Invitation("inv-123", code, chatId, "owner-456", now(), InvitationStatus.ACTIVE, null);
-        Chat chat = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null);
+        Chat chat = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null, 0L);
         UserContext userContext = new UserContext(userId, "user123", emptyList());
 
         // when
@@ -100,7 +100,7 @@ class InvitationServiceTest {
             when(invitationRepository.findByCode(code)).thenReturn(Optional.of(invitation));
             when(chatRepository.findById(chatId)).thenReturn(Optional.of(chat));
             when(invitationRepository.claim(code, userId)).thenReturn(Optional.of(invitation));
-            Chat joined = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner"), new Member(userId, "user123")), "owner-456", now(), now(), null);
+            Chat joined = new Chat(chatId, chatName, List.of(new Member("owner-456", "Owner"), new Member(userId, "user123")), "owner-456", now(), now(), null, 0L);
             when(chatRepository.addMember(eq(chatId), eq(new Member(userId, "user123")), any())).thenReturn(Optional.of(joined));
 
             Chat result = invitationService.redeemInvitation(code);
@@ -160,7 +160,7 @@ class InvitationServiceTest {
 
     private void givenActiveInvitationForChat() {
         Invitation invitation = new Invitation("inv-123", CODE, CHAT_ID, "owner-456", now(), InvitationStatus.ACTIVE, null);
-        Chat chat = new Chat(CHAT_ID, "Test Chat", List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null);
+        Chat chat = new Chat(CHAT_ID, "Test Chat", List.of(new Member("owner-456", "Owner")), "owner-456", now(), now(), null, 0L);
         when(invitationRepository.findByCode(CODE)).thenReturn(Optional.of(invitation));
         when(chatRepository.findById(CHAT_ID)).thenReturn(Optional.of(chat));
     }

@@ -41,13 +41,13 @@ class PushServiceTest {
             presence, Duration.ofMillis(200));
 
     private final MessageResponse message =
-            new MessageResponse("m1", "c1", "u1", "alice", "secret text", Instant.now());
+            new MessageResponse("m1", "c1", 1, 1, "u1", "alice", "secret text", java.util.Map.of(), Instant.now());
 
     @BeforeEach
     void setUp() {
         UserContextHolder.set(new UserContext("u2", "bob", List.of()));
         when(chatRepository.findById("c1")).thenReturn(Optional.of(new Chat("c1", "general",
-                List.of(new Member("u1", "alice"), new Member("u2", "bob")), "u1", Instant.now(), Instant.now(), null)));
+                List.of(new Member("u1", "alice"), new Member("u2", "bob")), "u1", Instant.now(), Instant.now(), null, 0L)));
     }
 
     @AfterEach
@@ -85,7 +85,7 @@ class PushServiceTest {
         when(repository.findByUserIdIn(List.of("u2"))).thenReturn(List.of(subscription(ENDPOINT, List.of())));
         when(sender.send(any(), any())).thenReturn(201);
 
-        service.deliver(new MessageResponse("m1", "c1", "u1", "alice", content, Instant.now()));
+        service.deliver(new MessageResponse("m1", "c1", 1, 1, "u1", "alice", content, java.util.Map.of(), Instant.now()));
 
         ArgumentCaptor<byte[]> payload = ArgumentCaptor.forClass(byte[].class);
         verify(sender, timeout(1000)).send(any(), payload.capture());

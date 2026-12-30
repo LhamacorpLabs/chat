@@ -33,7 +33,7 @@ class ChatRepositoryCustomImplTest {
         mongo = MongoTestDatabase.newTemplate("chat-repository-test");
         mongo.dropCollection(Chat.class);
         repository = new ChatRepositoryCustomImpl(mongo);
-        mongo.save(new Chat("c1", "Chat", List.of(OWNER), OWNER.id(), NOW, NOW, null));
+        mongo.save(new Chat("c1", "Chat", List.of(OWNER), OWNER.id(), NOW, NOW, null, 0L));
     }
 
     private List<String> memberIds() {

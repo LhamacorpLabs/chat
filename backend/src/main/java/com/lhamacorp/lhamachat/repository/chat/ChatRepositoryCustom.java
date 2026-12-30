@@ -13,4 +13,7 @@ public interface ChatRepositoryCustom {
 
     /** Removes the member with this id. Empty if the chat is missing. */
     Optional<Chat> removeMember(String chatId, String memberId, Instant updatedAt);
+
+    /** Raises the version, and the time of the last message unless it is null. Neither ever goes back. */
+    void advance(String chatId, long version, Instant lastMessageAt);
 }

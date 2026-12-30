@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { authStore, getValidToken } from '$lib/stores/auth';
-	import { chatStore, deleteChat, leaveChat } from '$lib/stores/chat';
+	import { chatStore, refreshedChats, deleteChat, leaveChat } from '$lib/stores/chat';
 	import { mqttService } from '$lib/stores/mqtt';
+	import { ChatSync, type UpdateCause } from '$lib/chatSync';
+	import { withRetry } from '$lib/utils/retry';
+	import { newId } from '$lib/utils/uuid';
 	import { TYPING_TTL_MS, activeTypers, pruneTypers, shouldSendTyping, type TypingExpiries } from '$lib/typing';
-	import { fetchMessagesPaginated, sendMessage, createInvitation, fetchChatMetadata, deleteMessage, uploadImage, toggleMessageFavorite, fetchFavoriteMessages, reactToMessage, fetchMultipleMessageReactions } from '$lib/api/chat';
-	import type { Message, Chat, PagedMessageResponse } from '$lib/types/chat';
+	import { fetchMessages, fetchChanges, sendMessage, createInvitation, deleteMessage, uploadImage, toggleMessageFavorite, fetchFavoriteMessages, reactToMessage } from '$lib/api/chat';
+	import type { Message, Chat } from '$lib/types/chat';
 	import ImageUpload from '$lib/components/ImageUpload.svelte';
 	import ParsedMessage from '$lib/components/ParsedMessage.svelte';
 	import MessageGif from '$lib/components/MessageGif.svelte';
@@ -39,8 +41,8 @@
 	import { colorForChat } from '$lib/utils/chatAvatar';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import { formatTime, formatFullDateTime, formatDayLabel, isSameDay } from '$lib/utils/time';
-	import { mergeMessagesWithPerMessageReactions, messagesReactionsChanged, getUserReactionForMessage } from '$lib/utils/reactionUtils';
-	import type { ReactionSummary, ReactionType } from '$lib/types/chat';
+	import { summarizeReactions, reactionOf } from '$lib/utils/reactionUtils';
+	import type { ReactionType } from '$lib/types/chat';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import DropdownMenu from '$lib/components/ui/DropdownMenu.svelte';
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
@@ -60,7 +62,9 @@
 
 	let { data }: Props = $props();
 
-	let messages: Message[] = $state([]);
+	// The open chat's messages, and what is shown of them.
+	let chatSync: ChatSync | null = null;
+	let messages: Message[] = $state.raw([]);
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -103,18 +107,14 @@
 	let typingPruneTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastTypingSentAt = 0;
 	const typingNames = $derived(Object.keys(typingExpiries));
-	let reactionPollingInterval: ReturnType<typeof setInterval> | null = null;
-	const REACTION_POLLING_INTERVAL_MS = 10000; // Poll reactions every 10 seconds
 	const ACTION_MENU_MIN_SPACE_PX = 220; // Room the "More" menu needs below its button
 	let messageInputElement = $state<HTMLTextAreaElement>(undefined!);
 	let chatContent = $state<HTMLElement>(undefined!);
 	// The content that actually grows (messages, images, reactions) - as
 	// opposed to chatContent, the fixed-height viewport that scrolls it.
 	let messagesContainer = $state<HTMLElement | undefined>(undefined);
-	let windowFocused = $state(true);
 	let hasUnreadMessages = $state(false);
 
-	let nextCursor = $state<string | null>(null);
 	let hasMoreMessages = $state(false);
 	let isLoadingMore = $state(false);
 
@@ -183,26 +183,6 @@
 		}))
 	);
 
-	const PAGE_SIZE = 50;
-	const MAX_MESSAGES_IN_MEMORY = 500;
-	const CLEANUP_THRESHOLD = 600;
-
-	// Drops the oldest messages once there are too many; they can be paged back in.
-	function cleanupMessages() {
-		if (messages.length > CLEANUP_THRESHOLD) {
-			messages = messages.slice(-MAX_MESSAGES_IN_MEMORY);
-			nextCursor = messages[0].id;
-			hasMoreMessages = true;
-		}
-	}
-
-	async function fetchLatestPage(token: string) {
-		const page = await fetchMessagesPaginated(token, chatId, PAGE_SIZE);
-		const latest = page.messages.reverse();
-		const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, latest.map(m => m.id));
-		return { page, messages: mergeMessagesWithPerMessageReactions(latest, reactionsByMessage, memberNames) };
-	}
-
 	// Only signing in/out should (re)load the chat, not a token rotation: the
 	// token is refreshed in the background and every refresh replaces both
 	// $authStore.token and $authStore.user, which would otherwise reload all
@@ -219,16 +199,16 @@
 				if (shouldUseColors) {
 					assignColorsForChat(chatId, currentChat.members);
 				}
-				loadMessages();
+				openMessages();
 				loadFavoriteMessages();
-				startReactionPolling(); // Start polling reactions on initial load
-
 				connectMqtt();
 			});
 		}
 
 		return () => {
 			unsubscribeMqtt();
+			chatSync?.dispose();
+			chatSync = null;
 		};
 	});
 
@@ -388,50 +368,20 @@
 	});
 
 	$effect(() => {
-		async function handleFocus() {
-			windowFocused = true;
+		async function handleReturn() {
+			if (document.hidden) return;
 			hasUnreadMessages = false;
-			startReactionPolling();
-			const token = $authStore.token;
-			if (!token) return;
-
 			mqttService.ensureConnected();
-			await refreshLatestMessages();
-
-			await markCurrentChatRead(token);
+			await syncMessages();
+			markChatRead();
 		}
 
-		function handleBlur() {
-			windowFocused = false;
-			stopReactionPolling();
-		}
-
-		async function handleVisibilityChange() {
-			windowFocused = !document.hidden;
-			if (!document.hidden) {
-				startReactionPolling();
-				hasUnreadMessages = false;
-				const token = $authStore.token;
-				if (!token) return;
-
-				mqttService.ensureConnected();
-				await refreshLatestMessages();
-
-				await markCurrentChatRead(token);
-			} else {
-				stopReactionPolling(); // Stop polling when page becomes hidden
-			}
-		}
-
-		window.addEventListener('focus', handleFocus);
-		window.addEventListener('blur', handleBlur);
-		document.addEventListener('visibilitychange', handleVisibilityChange);
+		window.addEventListener('focus', handleReturn);
+		document.addEventListener('visibilitychange', handleReturn);
 
 		return () => {
-			window.removeEventListener('focus', handleFocus);
-			window.removeEventListener('blur', handleBlur);
-			document.removeEventListener('visibilitychange', handleVisibilityChange);
-			stopReactionPolling(); // Cleanup reaction polling on component destroy
+			window.removeEventListener('focus', handleReturn);
+			document.removeEventListener('visibilitychange', handleReturn);
 		};
 	});
 
@@ -462,7 +412,7 @@
 	function connectMqtt() {
 		const token = $authStore.token;
 		if (!token) return;
-		mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleRealtimeMessage);
+		mqttUnsubscribe = mqttService.subscribeToChat(chatId, handleLiveMessage, syncMessages);
 		mqttTypingUnsubscribe = mqttService.subscribeToTyping(chatId, handleTypingEvent);
 		mqttService.connect(token).catch(error => console.error('Failed to connect MQTT:', error));
 	}
@@ -508,238 +458,162 @@
 	}
 
 	// Marks this chat read up to its latest message, so it doesn't show as unread.
-	async function markCurrentChatRead(token: string) {
-		// The user may switch chats while this waits for the server.
-		const id = chatId;
-		try {
-			const { lastMessageAt } = await fetchChatMetadata(token, id);
-			if (lastMessageAt) {
-				chatNotifications.markChatAsRead(id, lastMessageAt);
-				// The server only hears about it if someone was there to see it.
-				if (id === chatId && isAtScreen()) {
-					await sendRead(token, id, lastMessageAt);
-				}
-			}
-		} catch (error) {
-			console.warn('Failed to update read status:', error);
+	function markChatRead() {
+		const latest = messages.reduce((max, message) =>
+			(!max || new Date(message.createdAt) > new Date(max) ? message.createdAt : max), '');
+		if (!latest) return;
+		chatNotifications.markChatAsRead(chatId, latest);
+
+		// The server only hears about it if someone was there to see it.
+		const token = $authStore.token;
+		if (token && isAtScreen()) {
+			sendRead(token, chatId, latest).catch(error => console.warn('Failed to update read status:', error));
 		}
 	}
 
-	function handleNewMessage(newMsg: Message) {
+	function openMessages() {
+		const id = chatId;
+		const token = async () => {
+			const valid = await getValidToken();
+			if (!valid) throw new Error('Could not sign in. Check your connection.');
+			return valid;
+		};
+		messages = [];
+		hasMoreMessages = false;
+		isLoadingMore = false;
+		newMessagesBelowCount = 0;
+		isLoading = true;
+		error = null;
+		chatSync = new ChatSync({
+			page: async (before) => fetchMessages(await token(), id, before),
+			changes: async (after) => fetchChanges(await token(), id, after)
+		}, handleMessagesUpdate);
+		void syncMessages();
+	}
+
+	// Failing is fine once the chat is loaded: the next refresh of the chat list tries again.
+	async function syncMessages() {
+		const sync = chatSync;
+		if (!sync) return;
+		try {
+			await sync.sync();
+		} catch (err) {
+			if (sync !== chatSync) return;
+			console.warn('Failed to sync messages:', err);
+			if (!sync.loaded) {
+				error = err instanceof Error ? err.message : 'Failed to load messages';
+				isLoading = false;
+			}
+		}
+	}
+
+	function retryLoading() {
+		isLoading = true;
+		error = null;
+		void syncMessages();
+	}
+
+	// The chat list is refreshed every few seconds, which shows whether this chat got ahead.
+	$effect(() => refreshedChats.subscribe(chats => {
+		const current = untrack(() => chats.find(chat => chat.id === chatId));
+		if (current) chatSync?.notice(current.version);
+	}));
+
+	function handleMessagesUpdate(added: Message[], cause: UpdateCause) {
+		if (!chatSync) return;
 		const shouldFollow = wasAtBottom();
-		messages = [...messages, newMsg];
+		messages = chatSync.messages;
+		hasMoreMessages = chatSync.hasOlder;
+		clearDraftIfSent();
+
+		if (cause === 'first') {
+			showFirstMessages();
+			return;
+		}
+		if (added.length === 0 || !chatSync.loaded) return;
 
 		if (shouldFollow) {
 			isPinnedToBottom = true;
 			scrollToBottom();
 		} else {
-			newMessagesBelowCount += 1;
+			newMessagesBelowCount += added.length;
 		}
 
-		refreshReactions();
+		const fromOthers = added.filter(message => message.username !== $authStore.user?.username);
+		if (fromOthers.length > 0 && !isWindowFocused()) hasUnreadMessages = true;
+		if (shouldUseColors) fromOthers.forEach(message => addMemberColor(chatId, message.userId));
 
-		if (newMsg.username !== $authStore.user?.username && !isWindowFocused()) {
-			hasUnreadMessages = true;
-
-			const isChatMuted = chatMuteStore.isMuted(data.chatId);
-			if (!isChatMuted) {
-				playNotificationSound();
-				showMessageNotification({
-					title: `New message in ${data.chat.name}`,
-					body: `${newMsg.username}: ${newMsg.message.length > 50
-						? newMsg.message.substring(0, 50) + '...'
-						: newMsg.message}`,
-					chatId: data.chatId,
-					tag: `chat-${data.chatId}`
-				});
-			}
-		}
-
-		if (shouldUseColors && newMsg.username !== $authStore.user?.username) {
-			addMemberColor(chatId, newMsg.userId);
-		}
-
-		cleanupMessages();
+		// Messages found by catching up while away stay unread: the chat list refresh notifies for them.
+		if (cause === 'sync' && isWindowFocused()) markChatRead();
 	}
 
-	function handleRealtimeMessage(newMessage: Message) {
-		if (newMessage.username in typingExpiries) {
-			const rest = { ...typingExpiries };
-			delete rest[newMessage.username];
-			typingExpiries = rest;
-		}
-		handleNewMessage(newMessage);
-
-		const token = $authStore.token;
-		if (!token) return;
-		void markCurrentChatRead(token);
-	}
-
-	async function loadMessages() {
-		const token = $authStore.token;
-		if (!token || !$authStore.user) return;
-
-		isLoading = true;
+	function showFirstMessages() {
+		isLoading = false;
 		error = null;
 
-		try {
-			const latest = await fetchLatestPage(token);
-			messages = latest.messages;
-			nextCursor = latest.page.nextCursor;
-			hasMoreMessages = latest.page.hasMore;
+		const lastKnownTimestamp = chatNotifications.getLastKnownTimestamp(chatId);
+		const firstUnreadIndex = lastKnownTimestamp
+			? messages.findIndex(msg => new Date(msg.createdAt) > new Date(lastKnownTimestamp))
+			: -1;
 
-			const lastKnownTimestamp = chatNotifications.getLastKnownTimestamp(chatId);
-			const firstUnreadIndex = lastKnownTimestamp
-				? messages.findIndex(msg => new Date(msg.createdAt) > new Date(lastKnownTimestamp))
-				: -1;
-
-			setTimeout(() => {
-				if (firstUnreadIndex >= 0) {
-					scrollToMessage(firstUnreadIndex);
-				} else {
-					scrollToBottom();
-				}
-			}, RENDER_SETTLE_DELAY_MS);
-
-			await markCurrentChatRead(token);
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to load messages';
-		} finally {
-			isLoading = false;
-		}
-	}
-
-	async function refreshLatestMessages() {
-		const token = $authStore.token;
-		if (!token || !$authStore.user) return;
-
-		try {
-			const latest = await fetchLatestPage(token);
-			const existingIds = new Set(messages.map(m => m.id));
-			const newMessages = latest.messages.filter(m => !existingIds.has(m.id));
-
-			if (newMessages.length > 0) {
-				const shouldFollow = wasAtBottom();
-
-				messages = [...messages, ...newMessages];
-				cleanupMessages();
-
-				if (shouldFollow) {
-					isPinnedToBottom = true;
-					scrollToBottom();
-				} else {
-					newMessagesBelowCount += newMessages.length;
-				}
+		setTimeout(() => {
+			if (firstUnreadIndex >= 0) {
+				scrollToMessage(firstUnreadIndex);
+			} else {
+				scrollToBottom();
 			}
-		} catch (err) {
-			console.warn('Failed to refresh messages on focus:', err);
-		}
+		}, RENDER_SETTLE_DELAY_MS);
+
+		markChatRead();
 	}
 
-	// Applies the reaction locally first (add, change or remove), then syncs with the server.
-	async function updateMessageReaction(messageId: string, reactionType?: 'FUNNY' | 'LIKE' | 'LOVE') {
+	function handleLiveMessage(message: Message) {
+		if (!chatSync) return;
+		if (message.username in typingExpiries) {
+			const rest = { ...typingExpiries };
+			delete rest[message.username];
+			typingExpiries = rest;
+		}
+
+		// Its first version is the message being sent; later ones are deletes and reactions.
+		const isNew = message.version === message.n && !chatSync.messages.some(known => known.id === message.id);
+		chatSync.receive(message);
+		if (!isNew) return;
+
+		if (message.username !== $authStore.user?.username && !isWindowFocused() && !chatMuteStore.isMuted(chatId)) {
+			playNotificationSound();
+			showMessageNotification({
+				title: `New message in ${data.chat.name}`,
+				body: `${message.username}: ${message.message.length > 50
+					? message.message.substring(0, 50) + '...'
+					: message.message}`,
+				chatId,
+				tag: `chat-${chatId}`
+			});
+		}
+		markChatRead();
+	}
+
+	// Shows the reaction right away (add, change or remove), then tells the server.
+	async function updateMessageReaction(messageId: string, reactionType?: ReactionType) {
 		const token = $authStore.token;
 		const user = $authStore.user;
-		if (!token || !user) return;
+		const sync = chatSync;
+		const message = messages.find(m => m.id === messageId);
+		if (!token || !user || !sync || !message) return;
 
-		const messageIndex = messages.findIndex(m => m.id === messageId);
-		if (messageIndex === -1) return;
-
-		const currentMessage = messages[messageIndex];
-		const currentUserReaction = getUserReactionForMessage(currentMessage, user.username);
-
-		let newReactions: ReactionSummary[] = [...(currentMessage.reactions || [])];
-
-		if (currentUserReaction) {
-			newReactions = newReactions.map(reaction => {
-				if (reaction.type === currentUserReaction) {
-					const updatedUsers = reaction.users.filter(u => u.username !== user.username);
-					return {
-						...reaction,
-						count: updatedUsers.length,
-						users: updatedUsers
-					};
-				}
-				return reaction;
-			}).filter(reaction => reaction.count > 0);
-		}
-
-		if (reactionType && reactionType !== currentUserReaction) {
-			const existingReactionIndex = newReactions.findIndex(r => r.type === reactionType);
-			if (existingReactionIndex >= 0) {
-				const existingReaction = newReactions[existingReactionIndex];
-				if (!existingReaction.users.some(u => u.username === user.username)) {
-					newReactions[existingReactionIndex] = {
-						...existingReaction,
-						count: existingReaction.count + 1,
-						users: [...existingReaction.users, {
-							userId: user.id,
-							username: user.username || 'You'
-						}]
-					};
-				}
-			} else {
-				newReactions.push({
-					type: reactionType,
-					count: 1,
-					users: [{
-						userId: user.id,
-						username: user.username || 'You'
-					}]
-				});
-			}
-		}
-
-		messages[messageIndex] = {
-			...currentMessage,
-			reactions: newReactions
-		};
+		const type = reactionType === reactionOf(message, memberNames, user.username) ? undefined : reactionType;
+		const userId = Object.keys(memberNames).find(id => memberNames[id] === user.username) ?? user.id;
+		const reactions = { ...message.reactions };
+		if (type) reactions[userId] = type;
+		else delete reactions[userId];
+		sync.preview({ ...message, reactions });
 
 		try {
-			await reactToMessage(token, chatId, messageId, reactionType);
-			refreshReactions();
+			sync.receive(await withRetry(() => reactToMessage(token, message.chatId, messageId, type)));
 		} catch (error) {
 			console.error('Failed to react to message:', error);
-			refreshReactions();
-		}
-	}
-
-	function startReactionPolling() {
-		if (reactionPollingInterval) return;
-
-		reactionPollingInterval = setInterval(() => {
-			if (windowFocused && !document.hidden) {
-				refreshReactions();
-			}
-		}, REACTION_POLLING_INTERVAL_MS);
-	}
-
-	function stopReactionPolling() {
-		if (reactionPollingInterval) {
-			clearInterval(reactionPollingInterval);
-			reactionPollingInterval = null;
-		}
-	}
-
-	async function refreshReactions() {
-		const token = $authStore.token;
-		if (!token || messages.length === 0) return;
-
-		try {
-			const reactionsByMessage = await fetchMultipleMessageReactions(token, chatId, messages.map(m => m.id));
-			// Merging always returns new objects; only replace the array when something
-			// changed, so polling doesn't re-render (and re-scroll) the thread every tick.
-			const mergedMessages = mergeMessagesWithPerMessageReactions(messages, reactionsByMessage, memberNames);
-			if (messagesReactionsChanged(messages, mergedMessages)) {
-				messages = mergedMessages;
-			}
-		} catch (error) {
-			const errMsg = error instanceof Error ? error.message : '';
-			if (errMsg.includes('401') || errMsg.includes('403')) {
-				stopReactionPolling();
-				return;
-			}
-			console.warn('Failed to refresh reactions:', error);
+			sync.preview(message);
 		}
 	}
 
@@ -758,27 +632,16 @@
 	}
 
 	async function loadMoreMessages() {
-		const token = $authStore.token;
-		if (!token || !nextCursor || isLoadingMore) return;
+		const sync = chatSync;
+		if (!sync || isLoadingMore) return;
 
 		isLoadingMore = true;
 		isPinnedToBottom = false;
+		const prevScrollHeight = chatContent.scrollHeight;
 
 		try {
-			const response: PagedMessageResponse = await fetchMessagesPaginated(
-				token,
-				chatId,
-				PAGE_SIZE,
-				nextCursor
-			);
-
-			const olderMessages = response.messages.reverse();
-			const prevScrollHeight = chatContent.scrollHeight;
-			const prevScrollTop = chatContent.scrollTop;
-
-			messages = [...olderMessages, ...messages];
-			nextCursor = response.nextCursor;
-			hasMoreMessages = response.hasMore;
+			await sync.loadOlder();
+			if (sync !== chatSync) return;
 
 			setTimeout(() => {
 				if (!chatContent) return;
@@ -786,19 +649,35 @@
 				// trigger another loadMoreMessages() from handleScroll().
 				const scrollDifference = chatContent.scrollHeight - prevScrollHeight;
 				markProgrammaticScroll();
-				chatContent.scrollTop = prevScrollTop + scrollDifference;
+				chatContent.scrollTop += scrollDifference;
 			}, 0);
-
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to load more messages';
+			// Scrolling up again tries again.
+			console.warn('Failed to load older messages:', err);
 		} finally {
-			isLoadingMore = false;
+			if (sync === chatSync) isLoadingMore = false;
 		}
 	}
 
-
 	function goBack() {
 		goToList();
+	}
+
+	// What couldn't be sent, as far as we know.
+	let unsent: { id: string; chatId: string; text: string; replyId?: string; images: File[]; imageIds: string[] } | null = null;
+
+	// It did arrive, only the answer got lost: take it out of the composer.
+	function clearDraftIfSent() {
+		const draft = unsent;
+		if (!draft || isSending || !messages.some(message => message.id === draft.id)) return;
+		unsent = null;
+		sendError = null;
+		if (newMessage.trim() === draft.text) {
+			newMessage = '';
+			selectedImages = [];
+			replyingTo = null;
+			showImageUpload = false;
+		}
 	}
 
 	async function handleSendMessage() {
@@ -818,6 +697,7 @@
 			return;
 		}
 
+		const id = chatId;
 		const messageText = newMessage.trim();
 		const imagesToUpload = [...selectedImages];
 		const replyToMessage = replyingTo;
@@ -832,16 +712,21 @@
 		selectedMessageIndex = -1;
 
 		try {
-			let imageIds: string[] = [];
+			// Sending the same again after it failed: it may have arrived after all, so keep its id.
+			const repeats = unsent?.chatId === id && unsent.text === messageText && unsent.replyId === replyToMessage?.id
+				&& unsent.images.length === imagesToUpload.length && unsent.images.every((image, i) => image === imagesToUpload[i]);
+			const draft = repeats && unsent ? unsent
+				: { id: newId(), chatId: id, text: messageText, replyId: replyToMessage?.id, images: imagesToUpload, imageIds: [] as string[] };
+			unsent = draft;
 
-			if (imagesToUpload.length > 0) {
+			if (imagesToUpload.length > draft.imageIds.length) {
 				const uploadPromises = imagesToUpload.map(file =>
 					uploadImage(token, file)
 				);
 
 				try {
 					const uploadedImages = await Promise.all(uploadPromises);
-					imageIds = uploadedImages.map(img => img.id);
+					draft.imageIds = uploadedImages.map(img => img.id);
 				} catch (uploadErr) {
 					console.error('Failed to upload images:', uploadErr);
 
@@ -856,15 +741,19 @@
 				}
 			}
 
-			const content = formatMessageContent(messageText, imageIds, replyToMessage?.id);
-			await sendMessage(token, chatId, { message: content });
+			const content = formatMessageContent(messageText, draft.imageIds, replyToMessage?.id);
+			const sent = await withRetry(() => sendMessage(token, id, { id: draft.id, message: content }));
+			unsent = null;
+			if (id !== chatId) return;
 
-			await markCurrentChatRead(token);
+			chatSync?.receive(sent);
+			markChatRead();
 
 			isPinnedToBottom = true;
 			scrollToBottom();
 		} catch (err) {
 			console.error('Failed to send message:', err);
+			if (id !== chatId) return;
 			sendError = (err instanceof Error && err.message) || 'Failed to send message';
 
 			newMessage = messageText;
@@ -876,6 +765,7 @@
 		} finally {
 			isSending = false;
 			isUploadingImages = false;
+			clearDraftIfSent();
 			if (messageInputElement) {
 				messageInputElement.focus();
 			}
@@ -1068,12 +958,9 @@
 		if (!token) return;
 
 		try {
-			await deleteMessage(token, chatId, messageId);
-			messages = messages.map(msg =>
-				msg.id === messageId
-					? { ...msg, message: '[deleted message]' }
-					: msg
-			);
+			const sync = chatSync;
+			const id = chatId;
+			sync?.receive(await withRetry(() => deleteMessage(token, id, messageId)));
 			openActionMenuId = null;
 		} catch (err) {
 			console.error('Failed to delete message:', err);
@@ -1194,15 +1081,11 @@
 		}
 	}
 
-	async function jumpToNewest() {
+	function jumpToNewest() {
 		isPinnedToBottom = true; // showJumpToNewest derives from this
 		newMessagesBelowCount = 0;
 		scrollToBottom();
-
-		const token = $authStore.token;
-		if (token) {
-			await markCurrentChatRead(token);
-		}
+		markChatRead();
 	}
 
 	async function handleDeleteChat() {
@@ -1507,7 +1390,7 @@
 					</div>
 					<p class="state-title">Couldn’t load messages</p>
 					<p class="state-text">{error}</p>
-					<button onclick={loadMessages} class="btn btn-primary">Try again</button>
+					<button onclick={retryLoading} class="btn btn-primary">Try again</button>
 				</div>
 			{:else if isLoading}
 				<div class="messages-container skeleton" aria-busy="true" aria-label="Loading messages">
@@ -1536,6 +1419,7 @@
 
 					{#each messages as message, index (message.id)}
 						{@const isOwnMessage = message.username === $authStore.user?.username}
+						{@const ownReaction = reactionOf(message, memberNames, $authStore.user?.username)}
 						{@const memberColor = shouldUseColors && !isOwnMessage ? getMemberColor(chatId, message.userId) : null}
 						{@const authorColor = memberColor ?? colorForChat(message.userId)}
 						{@const linkifyResult = linkify(message.message, true)}
@@ -1627,7 +1511,7 @@
 											<div class="quick-reactions">
 												{#each quickReactions as reaction (reaction.type)}
 													<button class="action-btn reaction-quick"
-													        class:active={message.reactions?.some(r => r.type === reaction.type && r.users.some(u => u.username === $authStore.user?.username))}
+													        class:active={ownReaction === reaction.type}
 													        onclick={() => updateMessageReaction(message.id, reaction.type)}
 													        title={reaction.label}
 													        aria-label={reaction.label}>
@@ -1665,7 +1549,7 @@
 													<div class="sheet-reactions">
 														{#each quickReactions as reaction (reaction.type)}
 															<button class="sheet-reaction-btn"
-															        class:active={message.reactions?.some(r => r.type === reaction.type && r.users.some(u => u.username === $authStore.user?.username))}
+															        class:active={ownReaction === reaction.type}
 															        onclick={() => { updateMessageReaction(message.id, reaction.type); closeActionMenu(); }}
 															        aria-label={reaction.label}>
 																{reaction.emoji}
@@ -1713,7 +1597,8 @@
 
 								{#if !isDeleted}
 									<MessageReactions
-										{message}
+										reactions={summarizeReactions(message, memberNames)}
+										{ownReaction}
 										{isOwnMessage}
 										onReactionChange={(reactionType) => updateMessageReaction(message.id, reactionType)}
 									/>

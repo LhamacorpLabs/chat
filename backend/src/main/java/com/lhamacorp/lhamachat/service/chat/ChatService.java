@@ -11,10 +11,9 @@ import com.lhamacorp.lhamachat.exception.NotFoundException;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.image.ImageRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
-import com.lhamacorp.lhamachat.repository.message.MessageRepository;
-import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
 import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.service.invitation.InvitationService;
+import com.lhamacorp.lhamachat.service.message.ChatLog;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -30,24 +29,21 @@ public class ChatService {
     private static final int MAX_NAME_LENGTH = 100;
 
     private final ChatRepository repository;
-    private final MessageRepository messageRepository;
+    private final ChatLog chatLog;
     private final InvitationService invitationService;
-    private final ReactMessageRepository reactRepository;
     private final FavoriteMessageRepository favoriteRepository;
     private final ImageRepository imageRepository;
     private final ReadPositionRepository readPositionRepository;
 
     public ChatService(ChatRepository repository,
-                       MessageRepository messageRepository,
+                       ChatLog chatLog,
                        InvitationService invitationService,
-                       ReactMessageRepository reactRepository,
                        FavoriteMessageRepository favoriteRepository,
                        ImageRepository imageRepository,
                        ReadPositionRepository readPositionRepository) {
         this.repository = repository;
-        this.messageRepository = messageRepository;
+        this.chatLog = chatLog;
         this.invitationService = invitationService;
-        this.reactRepository = reactRepository;
         this.favoriteRepository = favoriteRepository;
         this.imageRepository = imageRepository;
         this.readPositionRepository = readPositionRepository;
@@ -56,10 +52,6 @@ public class ChatService {
     public List<Chat> get() {
         UserContext currentUser = UserContextHolder.get();
         return repository.findByMembersContaining(new Member(currentUser.id(), currentUser.username()));
-    }
-
-    public Chat get(String id) {
-        return validateChatMembership(id, UserContextHolder.get().id());
     }
 
     public Chat create(String name) {
@@ -72,18 +64,14 @@ public class ChatService {
 
         Instant now = now();
         UserContext owner = UserContextHolder.get();
-        Chat toSave = new Chat(getUlid().toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now, null);
+        Chat toSave = new Chat(getUlid().toString(), name, List.of(new Member(owner.id(), owner.username())), owner.id(), now, now, null, 0L);
 
         return repository.save(toSave);
     }
 
-    public void updateLastMessage(String id, Instant date) {
-        repository.updateLastMessageAt(id, date);
-    }
-
-    public List<Member> getMembers(String id) {
-        Chat chat = validateChatMembership(id, UserContextHolder.get().id());
-        return chat.members();
+    /** Lets clients see that something happened in the chat. {@code lastMessageAt} is null if no message was sent. */
+    public void advance(String id, long version, Instant lastMessageAt) {
+        repository.advance(id, version, lastMessageAt);
     }
 
     public Chat removeMemberOrLeave(String id, String memberId) {
@@ -106,10 +94,6 @@ public class ChatService {
         return invitationService.generateInvitation(validateChatOwnership(chatId, UserContextHolder.get().id()));
     }
 
-    public List<InvitationResponse> listInvitations(String chatId) {
-        return invitationService.listActiveInvitations(validateChatOwnership(chatId, UserContextHolder.get().id()));
-    }
-
     public Chat redeemInvitation(String code) {
         return invitationService.redeemInvitation(code);
     }
@@ -119,11 +103,10 @@ public class ChatService {
         validateChatOwnership(chatId, UserContextHolder.get().id());
 
         imageRepository.deleteByChatId(chatId);
-        reactRepository.deleteByChatId(chatId);
         favoriteRepository.deleteByChatId(chatId);
         invitationService.deleteForChat(chatId);
         readPositionRepository.deleteByChatId(chatId);
-        messageRepository.deleteByChatId(chatId);
+        chatLog.deleteChat(chatId);
         repository.deleteById(chatId);
     }
 

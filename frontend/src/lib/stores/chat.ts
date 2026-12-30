@@ -25,6 +25,9 @@ export const chatStore = writable<ChatState>(initialState);
 // started before the change can't put back a chat that was just deleted or left.
 let listVersion = 0;
 
+/** The list as the server just returned it. Set on every refresh, also when nothing changed. */
+export const refreshedChats = writable<Chat[]>([]);
+
 export function chatListVersion() {
 	return listVersion;
 }

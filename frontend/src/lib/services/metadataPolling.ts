@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { fetchChats } from '../api/chat.js';
-import { applyRefreshedChats, chatListVersion } from '../stores/chat.js';
+import { applyRefreshedChats, chatListVersion, refreshedChats } from '../stores/chat.js';
 import { chatNotifications } from '../stores/chatNotifications.js';
 import { authStore, checkAndRefreshToken } from '../stores/auth.js';
 
@@ -11,7 +11,8 @@ interface MetadataPollingService {
 }
 
 // One request for every chat the user is in: updates unread state, and picks up chats
-// and members added or removed from another window or device.
+// and members added or removed from another window or device. It is also how an open chat
+// finds out about messages it wasn't told about live, so it never stops while signed in.
 function createMetadataPollingService(): MetadataPollingService {
 	let intervalId: number | null = null;
 	let isPolling = false;
@@ -29,11 +30,9 @@ function createMetadataPollingService(): MetadataPollingService {
 	async function poll() {
 		if (!isPolling) return;
 
-		const tokenRefreshed = await checkAndRefreshToken();
-		if (!tokenRefreshed) {
-			stop();
-			return;
-		}
+		// Without a network the token can't be refreshed: try again at the next poll, however long
+		// that takes. When the session has really ended, the user is signed out and this is stopped.
+		if (!(await checkAndRefreshToken())) return;
 
 		const token = get(authStore).token;
 		if (!token) return;
@@ -50,14 +49,27 @@ function createMetadataPollingService(): MetadataPollingService {
 
 		chatNotifications.checkForUpdates(chats);
 		applyRefreshedChats(chats, versionAtStart);
+		refreshedChats.set(chats);
+	}
+
+	// One at a time: on a bad network a request can take longer than the interval.
+	let polling = false;
+	async function pollOnce() {
+		if (polling) return;
+		polling = true;
+		try {
+			await poll();
+		} finally {
+			polling = false;
+		}
 	}
 
 	return {
 		start: () => {
 			if (isPolling) return;
 			isPolling = true;
-			poll();
-			intervalId = window.setInterval(poll, POLL_INTERVAL);
+			void pollOnce();
+			intervalId = window.setInterval(pollOnce, POLL_INTERVAL);
 		},
 		stop,
 		isRunning: () => isPolling

@@ -3,14 +3,12 @@ package com.lhamacorp.lhamachat.repository;
 import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.chat.Member;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
-import com.lhamacorp.lhamachat.domain.message.Message;
+import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
 import com.lhamacorp.lhamachat.domain.presence.ActiveDevice;
 import com.lhamacorp.lhamachat.domain.presence.ReadPosition;
 import com.lhamacorp.lhamachat.repository.chat.ChatRepository;
 import com.lhamacorp.lhamachat.repository.invitation.InvitationRepository;
 import com.lhamacorp.lhamachat.repository.message.FavoriteMessageRepository;
-import com.lhamacorp.lhamachat.repository.message.MessageRepository;
-import com.lhamacorp.lhamachat.repository.message.ReactMessageRepository;
 import com.lhamacorp.lhamachat.repository.presence.ActiveDeviceRepository;
 import com.lhamacorp.lhamachat.repository.presence.ReadPositionRepository;
 import com.lhamacorp.lhamachat.support.MongoTestDatabase;
@@ -27,7 +25,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.stream.Stream;
 
 import static com.lhamacorp.lhamachat.domain.invitation.InvitationStatus.ACTIVE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -66,7 +63,7 @@ class RepositoryWiringTest {
         InvitationRepository invitations = context.getBean(InvitationRepository.class);
         Instant now = Instant.now();
 
-        chats.save(new Chat("c1", "Chat", List.of(new Member("owner", "Owner")), "owner", now, now, null));
+        chats.save(new Chat("c1", "Chat", List.of(new Member("owner", "Owner")), "owner", now, now, null, 0L));
         assertEquals(2, chats.addMember("c1", new Member("alice", "Alice"), now).orElseThrow().members().size());
         assertEquals(1, chats.removeMember("c1", "alice", now).orElseThrow().members().size());
 
@@ -77,20 +74,29 @@ class RepositoryWiringTest {
     }
 
     @Test
-    void derivedChatCleanupQueriesWork() {
-        MessageRepository messages = context.getBean(MessageRepository.class);
-        Instant now = Instant.now();
-        messages.save(new Message("m1", "c2", "owner", "enc", now));
-        messages.save(new Message("m2", "other", "owner", "enc", now));
+    void chatVersionAndLastMessageOnlyMoveForward() {
+        ChatRepository chats = context.getBean(ChatRepository.class);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        chats.save(new Chat("c4", "Chat", List.of(), "owner", now, now, null, 0L));
 
-        try (Stream<Message> stream = messages.streamByChatId("c2")) {
-            assertEquals(List.of("m1"), stream.map(Message::id).toList());
-        }
+        chats.advance("c4", 2, now);
+        chats.advance("c4", 1, now.minusSeconds(60));
+        assertEquals(now, chats.findById("c4").orElseThrow().lastMessageAt());
+        assertEquals(2, chats.findById("c4").orElseThrow().version());
 
-        context.getBean(ReactMessageRepository.class).deleteByChatId("c2");
-        context.getBean(FavoriteMessageRepository.class).deleteByChatId("c2");
-        messages.deleteByChatId("c2");
-        assertEquals(List.of("m2"), messages.findAll().stream().map(Message::id).toList());
+        chats.advance("c4", 3, null);
+        assertEquals(now, chats.findById("c4").orElseThrow().lastMessageAt());
+        assertEquals(3, chats.findById("c4").orElseThrow().version());
+    }
+
+    @Test
+    void favoritesOfAChatCanBeDeleted() {
+        FavoriteMessageRepository favorites = context.getBean(FavoriteMessageRepository.class);
+        favorites.save(new FavoriteMessage("f1", "c2", "m1", "alice", Instant.now()));
+        favorites.save(new FavoriteMessage("f2", "c3", "m2", "alice", Instant.now()));
+
+        favorites.deleteByChatId("c2");
+        assertEquals(List.of("f2"), favorites.findAll().stream().map(FavoriteMessage::id).toList());
     }
 
     @Test

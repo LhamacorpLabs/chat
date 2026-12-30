@@ -1,4 +1,4 @@
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import type { MqttClient } from 'mqtt';
 import type { Message } from '$lib/types/chat';
 import { PUBLIC_MQTT_BROKER_URL } from '$app/env/public';
@@ -9,22 +9,13 @@ const MQTT_BROKER_URL = PUBLIC_MQTT_BROKER_URL || 'ws://localhost:9001';
 // Switching chats swaps subscriptions on the open connection; it is closed only once
 // nothing has been subscribed for this long (or on sign-out).
 const IDLE_DISCONNECT_MS = 60_000;
-
-interface MqttConnection {
-    connected: boolean;
-    connecting: boolean;
-}
-
-export const mqttStore = writable<MqttConnection>({
-    connected: false,
-    connecting: false
-});
+const RESUBSCRIBE_MS = 5000;
 
 class MqttService {
     private client: MqttClient | null = null;
     private messageHandlers: Map<string, (message: Message) => void> = new Map();
+    private subscribedHandlers: Map<string, () => void> = new Map();
     private typingHandlers: Map<string, (username: string) => void> = new Map();
-    private subscribedTopics: Set<string> = new Set();
     private pendingConnect: Promise<void> | null = null;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -42,7 +33,6 @@ class MqttService {
     }
 
     private async open(token: string): Promise<void> {
-        mqttStore.update(state => ({ ...state, connecting: true }));
         const { default: mqtt } = await import('mqtt');
         // Signed out (or disconnected) while the library was loading.
         if (!this.pendingConnect || this.client) return;
@@ -52,6 +42,10 @@ class MqttService {
 
             this.client = mqtt.connect(MQTT_BROKER_URL, {
                 reconnectPeriod: 5000,
+                // A refused login is retried too: the token may have expired, or the backend be restarting.
+                reconnectOnConnackError: true,
+                // resubscribeAll() does this, and is told when the broker has confirmed it.
+                resubscribe: false,
                 connectTimeout: 10000,
                 username: token,
                 password: token
@@ -59,7 +53,6 @@ class MqttService {
 
             this.client.on('connect', () => {
                 logDebugEvent('mqtt', 'connected', MQTT_BROKER_URL);
-                mqttStore.set({ connected: true, connecting: false });
                 this.resubscribeAll();
                 resolve();
             });
@@ -67,18 +60,15 @@ class MqttService {
             this.client.on('error', (err) => {
                 console.error('MQTT connection error:', err);
                 logDebugEvent('mqtt', 'error', MQTT_BROKER_URL, err.message);
-                mqttStore.set({ connected: false, connecting: false });
                 reject(err);
             });
 
             this.client.on('close', () => {
                 logDebugEvent('mqtt', 'close', MQTT_BROKER_URL);
-                mqttStore.update(state => ({ ...state, connected: false }));
             });
 
             this.client.on('reconnect', async () => {
                 logDebugEvent('mqtt', 'reconnect', MQTT_BROKER_URL);
-                mqttStore.update(state => ({ ...state, connecting: true }));
 
                 // mqtt.js can kick off this reconnect attempt's CONNECT
                 // packet before the async getValidToken() below resolves,
@@ -94,11 +84,10 @@ class MqttService {
                 }
 
                 const freshToken = await getValidToken();
+                // Without one the network is probably down: keep trying. Signing out disconnects.
                 if (freshToken && this.client) {
                     this.client.options.username = freshToken;
                     this.client.options.password = freshToken;
-                } else if (!freshToken) {
-                    this.disconnect();
                 }
             });
 
@@ -130,10 +119,9 @@ class MqttService {
             this.client.end();
             this.client = null;
             this.messageHandlers.clear();
+            this.subscribedHandlers.clear();
             this.typingHandlers.clear();
-            this.subscribedTopics.clear();
         }
-        mqttStore.set({ connected: false, connecting: false });
     }
 
     private clearIdleTimer() {
@@ -149,22 +137,24 @@ class MqttService {
         this.idleTimer = setTimeout(() => this.disconnect(), IDLE_DISCONNECT_MS);
     }
 
-    subscribeToChat(chatId: string, onMessage: (message: Message) => void): () => void {
+    // onSubscribed runs each time the subscription takes effect (first connect and every
+    // reconnect), so the caller can fetch whatever was sent while it wasn't listening.
+    subscribeToChat(chatId: string, onMessage: (message: Message) => void, onSubscribed?: () => void): () => void {
         const topic = `chat/${chatId}/messages`;
         this.clearIdleTimer();
         this.messageHandlers.set(chatId, onMessage);
+        if (onSubscribed) this.subscribedHandlers.set(chatId, onSubscribed);
 
         if (this.client?.connected) {
-            this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
+            this.subscribeToMessages(chatId);
         }
 
         return () => {
             this.messageHandlers.delete(chatId);
+            this.subscribedHandlers.delete(chatId);
             if (this.client?.connected) {
                 this.client.unsubscribe(topic);
             }
-            this.subscribedTopics.delete(topic);
             this.scheduleIdleDisconnect();
         };
     }
@@ -176,7 +166,6 @@ class MqttService {
 
         if (this.client?.connected) {
             this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
         }
 
         return () => {
@@ -184,7 +173,6 @@ class MqttService {
             if (this.client?.connected) {
                 this.client.unsubscribe(topic);
             }
-            this.subscribedTopics.delete(topic);
             this.scheduleIdleDisconnect();
         };
     }
@@ -197,30 +185,32 @@ class MqttService {
     private resubscribeAll() {
         if (!this.client?.connected) return;
 
-        for (const [chatId] of this.typingHandlers) {
-            const topic = `chat/${chatId}/typing`;
-            this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
-        }
-
-        for (const [chatId] of this.messageHandlers) {
-            const topic = `chat/${chatId}/messages`;
-            this.client.subscribe(topic);
-            this.subscribedTopics.add(topic);
-        }
+        for (const chatId of this.typingHandlers.keys()) this.client.subscribe(`chat/${chatId}/typing`);
+        for (const chatId of this.messageHandlers.keys()) this.subscribeToMessages(chatId);
     }
 
-    ensureConnected(): boolean {
-        if (this.client?.connected) return true;
+    private subscribeToMessages(chatId: string) {
+        const topic = `chat/${chatId}/messages`;
+        const client = this.client;
+        client?.subscribe(topic, { qos: 1 }, (err) => {
+            if (!err) {
+                this.subscribedHandlers.get(chatId)?.();
+                return;
+            }
+            // The broker asks the backend, which may be restarting. A lost connection subscribes anew.
+            setTimeout(() => {
+                if (client === this.client && client.connected && this.messageHandlers.has(chatId)) {
+                    this.subscribeToMessages(chatId);
+                }
+            }, RESUBSCRIBE_MS);
+        });
+    }
 
-        if (this.client) {
+    /** Reconnects right away instead of at the next attempt. */
+    ensureConnected() {
+        if (this.client && !this.client.connected) {
             this.client.reconnect();
         }
-        return false;
-    }
-
-    isConnected(): boolean {
-        return this.client?.connected ?? false;
     }
 
     private extractChatIdFromTopic(topic: string): string | null {

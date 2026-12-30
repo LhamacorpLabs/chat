@@ -36,4 +36,13 @@ class ChatRepositoryCustomImpl implements ChatRepositoryCustom {
                 .set("updatedAt", updatedAt);
         return Optional.ofNullable(mongo.findAndModify(query(where("id").is(chatId)), update, options().returnNew(true), Chat.class));
     }
+
+    @Override
+    public void advance(String chatId, long version, Instant lastMessageAt) {
+        Update update = new Update().max("version", version);
+        if (lastMessageAt != null) {
+            update.max("lastMessageAt", lastMessageAt);
+        }
+        mongo.updateFirst(query(where("id").is(chatId)), update, Chat.class);
+    }
 }

@@ -1,4 +1,4 @@
-import { writable, get } from 'svelte/store';
+import { writable } from 'svelte/store';
 import { browser } from '$app/env';
 export type Theme = 'light' | 'dark';
 
@@ -99,9 +99,4 @@ export function loadTheme() {
 		return;
 	}
 	setTheme(getPreferredTheme());
-}
-
-// Toggle between plain light and dark
-export function toggleTheme() {
-	setTheme(get(theme) === 'light' ? 'dark' : 'light');
 }

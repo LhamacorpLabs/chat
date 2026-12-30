@@ -6,7 +6,7 @@ vi.mock('$app/env/public', () => ({
 	PUBLIC_AUTH_UI_URL: 'http://localhost:3000'
 }));
 
-import { createChat, sendMessage, fetchMessagesPaginated, fetchMultipleMessageReactions, getImage, clearImageCache } from '$lib/api/chat';
+import { createChat, sendMessage, fetchChats, fetchMessages, fetchChanges, getImage, clearImageCache } from '$lib/api/chat';
 
 beforeEach(() => {
 	vi.restoreAllMocks();
@@ -67,7 +67,7 @@ describe('Chat API - Send Message', () => {
 			json: () => Promise.resolve(mockMessage)
 		} as Response);
 
-		const result = await sendMessage('my-token', 'chat-1', { message: 'Hello!' });
+		const result = await sendMessage('my-token', 'chat-1', { id: 'm1', message: 'Hello!' });
 
 		expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/chats/chat-1/messages', {
 			method: 'POST',
@@ -75,7 +75,7 @@ describe('Chat API - Send Message', () => {
 				'Content-Type': 'application/json',
 				'Authorization': 'Bearer my-token'
 			},
-			body: JSON.stringify({ message: 'Hello!' }),
+			body: JSON.stringify({ id: 'm1', message: 'Hello!' }),
 			signal: expect.any(AbortSignal)
 		});
 		expect(result).toEqual(mockMessage);
@@ -87,7 +87,7 @@ describe('Chat API - Send Message', () => {
 			status: 401
 		} as Response);
 
-		await expect(sendMessage('token', 'chat-1', { message: 'Hi' }))
+		await expect(sendMessage('token', 'chat-1', { id: 'm1', message: 'Hi' }))
 			.rejects.toThrow('Failed to send message: 401');
 	});
 
@@ -97,123 +97,61 @@ describe('Chat API - Send Message', () => {
 			json: () => Promise.resolve({ id: 'msg-2' })
 		} as Response);
 
-		await sendMessage('token', 'chat-1', { message: 'Check this\nimage:img-123' });
+		await sendMessage('token', 'chat-1', { id: 'm1', message: 'Check this\nimage:img-123' });
 
 		expect(fetch).toHaveBeenCalledWith(
 			'http://localhost:8080/api/chats/chat-1/messages',
 			expect.objectContaining({
-				body: JSON.stringify({ message: 'Check this\nimage:img-123' })
+				body: JSON.stringify({ id: 'm1', message: 'Check this\nimage:img-123' })
 			})
 		);
 	});
 });
 
-describe('Chat API - Fetch Messages Paginated', () => {
-	it('fetches with default limit', async () => {
-		const mockResponse = {
-			messages: [],
-			nextCursor: null,
-			prevCursor: null,
-			hasMore: false
-		};
-		vi.spyOn(global, 'fetch').mockResolvedValue({
-			ok: true,
-			json: () => Promise.resolve(mockResponse)
-		} as Response);
+describe('Chat API - Reading messages', () => {
+	function answer(body: unknown) {
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(body) } as Response);
+	}
 
-		await fetchMessagesPaginated('token', 'chat-1');
+	it('fetches the newest messages, or those before a number', async () => {
+		answer({ messages: [], version: 0, hasMore: false });
 
-		expect(fetch).toHaveBeenCalledWith(
+		await fetchMessages('token', 'chat-1');
+		await fetchMessages('token', 'chat-1', 42, 20);
+
+		expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
 			'http://localhost:8080/api/chats/chat-1/messages?limit=50',
-			expect.objectContaining({
-				method: 'GET',
-				headers: { 'Authorization': 'Bearer token' }
-			})
-		);
+			'http://localhost:8080/api/chats/chat-1/messages?limit=20&before=42'
+		]);
 	});
 
-	it('includes before cursor param', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({
-			ok: true,
-			json: () => Promise.resolve({ messages: [], nextCursor: null, prevCursor: null, hasMore: false })
-		} as Response);
+	it('fetches what changed after a number', async () => {
+		answer({ messages: [], version: 7, tooMany: false });
 
-		await fetchMessagesPaginated('token', 'chat-1', 20, 'cursor-abc');
-
-		expect(fetch).toHaveBeenCalledWith(
-			'http://localhost:8080/api/chats/chat-1/messages?limit=20&before=cursor-abc',
-			expect.anything()
-		);
+		expect(await fetchChanges('token', 'chat-1', 0)).toEqual({ messages: [], version: 7, tooMany: false });
+		expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/chats/chat-1/messages/changes?after=0', expect.anything());
 	});
 
-	it('includes after cursor param', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({
-			ok: true,
-			json: () => Promise.resolve({ messages: [], nextCursor: null, prevCursor: null, hasMore: false })
-		} as Response);
+	it('says which status a request failed with', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 403 } as Response);
 
-		await fetchMessagesPaginated('token', 'chat-1', 50, undefined, 'cursor-xyz');
-
-		expect(fetch).toHaveBeenCalledWith(
-			'http://localhost:8080/api/chats/chat-1/messages?limit=50&after=cursor-xyz',
-			expect.anything()
-		);
+		await expect(fetchMessages('token', 'chat-1')).rejects.toMatchObject({ message: 'Failed to fetch messages: 403', status: 403 });
 	});
 
-	it('throws on non-ok response', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({
-			ok: false,
-			status: 404
-		} as Response);
+	it('reads again after a server error, but does not send again by itself', async () => {
+		vi.useFakeTimers();
+		const failed = { ok: false, status: 502 } as Response;
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(failed)
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) } as Response).mockResolvedValue(failed);
 
-		await expect(fetchMessagesPaginated('token', 'chat-1'))
-			.rejects.toThrow('Failed to fetch paginated messages: 404');
-	});
-});
+		const chats = fetchChats('token');
+		await vi.runAllTimersAsync();
+		expect(await chats).toEqual([]);
+		expect(fetch).toHaveBeenCalledTimes(2);
 
-describe('Chat API - Reactions', () => {
-	const reaction = (messageId: string, userId: string) => ({ chatId: 'c1', messageId, userId, type: 'LIKE', createdAt: '' });
-
-	it('fetches reactions for all messages in one request from the oldest id', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({
-			ok: true,
-			json: () => Promise.resolve([reaction('01B', 'u1'), reaction('01B', 'u2'), reaction('01D', 'u1')])
-		} as Response);
-
-		const result = await fetchMultipleMessageReactions('token', 'c1', ['01B', '01A', '01C']);
-
-		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(vi.mocked(fetch).mock.calls[0][0]).toBe('http://localhost:8080/api/chats/c1/messages/reacts?from=01A');
-		expect(result['01A']).toEqual([]);
-		expect(result['01B']).toHaveLength(2);
-		expect(result['01C']).toEqual([]);
-		// Reactions on messages that aren't loaded are ignored.
-		expect(result['01D']).toBeUndefined();
-	});
-
-	it('makes no request without messages', async () => {
-		vi.spyOn(global, 'fetch');
-
-		expect(await fetchMultipleMessageReactions('token', 'c1', [])).toEqual({});
-		expect(fetch).not.toHaveBeenCalled();
-	});
-
-	it('makes a single request and returns no reactions when the endpoint is missing', async () => {
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
-		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 404 } as Response);
-
-		const result = await fetchMultipleMessageReactions('token', 'c1', ['01A', '01B']);
-
-		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(result).toEqual({ '01A': [], '01B': [] });
-	});
-
-	it('returns no reactions instead of failing when the request fails', async () => {
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
-		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 500 } as Response);
-
-		expect(await fetchMultipleMessageReactions('token', 'c1', ['01A'])).toEqual({ '01A': [] });
-		expect(fetch).toHaveBeenCalledTimes(1);
+		await expect(sendMessage('token', 'chat-1', { id: 'm1', message: 'hi' })).rejects.toThrow('502');
+		expect(fetch).toHaveBeenCalledTimes(3);
+		vi.useRealTimers();
 	});
 });
 
@@ -244,7 +182,7 @@ describe('Chat API - Image cache', () => {
 
 	it('does not keep failed requests, so the next call retries', async () => {
 		vi.spyOn(global, 'fetch')
-			.mockResolvedValueOnce({ ok: false, status: 500 } as Response)
+			.mockResolvedValueOnce({ ok: false, status: 404 } as Response)
 			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
 
 		await expect(getImage('token', 'img-1')).rejects.toThrow();

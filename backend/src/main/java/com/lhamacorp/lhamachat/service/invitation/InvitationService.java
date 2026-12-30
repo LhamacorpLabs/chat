@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.List;
 
 import static com.lhamacorp.lhamachat.domain.invitation.InvitationStatus.ACTIVE;
 import static java.time.Instant.now;
@@ -56,13 +55,6 @@ public class InvitationService {
         Invitation saved = invitationRepository.save(invitation);
 
         return mapToResponse(saved, chat.name());
-    }
-
-    public List<InvitationResponse> listActiveInvitations(Chat chat) {
-        return invitationRepository.findByChatIdAndStatus(chat.id(), ACTIVE).stream()
-                .filter(invitation -> !isExpired(invitation))
-                .map(invitation -> mapToResponse(invitation, chat.name()))
-                .toList();
     }
 
     public Chat redeemInvitation(String code) {

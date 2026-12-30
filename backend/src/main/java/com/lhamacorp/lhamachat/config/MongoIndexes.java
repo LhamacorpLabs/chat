@@ -4,8 +4,6 @@ import com.lhamacorp.lhamachat.domain.chat.Chat;
 import com.lhamacorp.lhamachat.domain.image.Image;
 import com.lhamacorp.lhamachat.domain.invitation.Invitation;
 import com.lhamacorp.lhamachat.domain.message.FavoriteMessage;
-import com.lhamacorp.lhamachat.domain.message.Message;
-import com.lhamacorp.lhamachat.domain.message.ReactMessage;
 import com.lhamacorp.lhamachat.domain.presence.ActiveDevice;
 import com.lhamacorp.lhamachat.domain.presence.ReadPosition;
 import com.lhamacorp.lhamachat.domain.push.PushSubscription;
@@ -23,6 +21,7 @@ import static org.springframework.data.domain.Sort.Direction.ASC;
 
 // Created once the app is up, and each failure is only logged, so an index problem
 // can never stop the backend from starting. createIndex is a no-op for existing indexes.
+// The index that numbers messages is the exception: see ChatLog.
 @Component
 public class MongoIndexes {
 
@@ -36,13 +35,6 @@ public class MongoIndexes {
 
     @EventListener(ApplicationReadyEvent.class)
     public void ensureIndexes() {
-        ensure(Message.class, new Index().on("chatId", ASC).on("id", ASC));
-        // Timestamp cursors from older desktop clients.
-        ensure(Message.class, new Index().on("chatId", ASC).on("createdAt", ASC));
-
-        ensure(ReactMessage.class, new Index().on("chatId", ASC).on("messageId", ASC).on("userId", ASC));
-        ensure(ReactMessage.class, new Index().on("messageId", ASC).on("userId", ASC));
-
         ensure(FavoriteMessage.class, new Index().on("chatId", ASC).on("userId", ASC));
         ensure(FavoriteMessage.class, new Index().on("messageId", ASC).on("userId", ASC));
 

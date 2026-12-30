@@ -43,7 +43,7 @@ describe('Chat Store - Create Chat', () => {
 			createdBy: 'user-1',
 			createdAt: '2024-01-01T00:00:00Z',
 			updatedAt: '2024-01-01T00:00:00Z',
-			lastMessageAt: null
+			lastMessageAt: null, version: 0
 		};
 		mockCreateChat.mockResolvedValue(newChat);
 
@@ -83,7 +83,7 @@ describe('Chat Store - Create Chat', () => {
 			createdBy: 'user-1',
 			createdAt: '2024-01-01T00:00:00Z',
 			updatedAt: '2024-01-01T00:00:00Z',
-			lastMessageAt: null
+			lastMessageAt: null, version: 0
 		};
 		mockFetchChats.mockResolvedValue([existingChat]);
 		await fetchChats('token');
@@ -108,8 +108,8 @@ describe('Chat Store - Fetch Chats', () => {
 
 	it('populates chats on success', async () => {
 		const chats = [
-			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null },
-			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null }
+			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 },
+			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 }
 		];
 		mockFetchChats.mockResolvedValue(chats);
 
@@ -141,8 +141,8 @@ describe('Chat Store - Fetch Chats', () => {
 describe('Chat Store - Delete Chat', () => {
 	it('removes chat from store on success', async () => {
 		mockFetchChats.mockResolvedValue([
-			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null },
-			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null }
+			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 },
+			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 }
 		]);
 		await fetchChats('token');
 		mockDeleteChat.mockResolvedValue(undefined);
@@ -167,8 +167,8 @@ describe('Chat Store - Delete Chat', () => {
 describe('Chat Store - Leave Chat', () => {
 	it('removes chat from store on success', async () => {
 		mockFetchChats.mockResolvedValue([
-			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null },
-			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null }
+			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 },
+			{ id: '2', name: 'Chat 2', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 }
 		]);
 		await fetchChats('token');
 		mockLeaveChat.mockResolvedValue(undefined);
@@ -182,7 +182,7 @@ describe('Chat Store - Leave Chat', () => {
 
 	it('keeps the chat and sets error on failure', async () => {
 		mockFetchChats.mockResolvedValue([
-			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null }
+			{ id: '1', name: 'Chat 1', members: [], createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0 }
 		]);
 		await fetchChats('token');
 		mockLeaveChat.mockRejectedValue(new Error('Failed to leave chat: 500'));
@@ -197,7 +197,7 @@ describe('Chat Store - Leave Chat', () => {
 
 describe('Chat Store - Background refresh', () => {
 	const chat = (id: string, members: string[] = ['u1']): Chat => ({
-		id, name: id, members: members.map(m => ({ id: m, name: m })), createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null
+		id, name: id, members: members.map(m => ({ id: m, name: m })), createdBy: 'u1', createdAt: '', updatedAt: '', lastMessageAt: null, version: 0
 	});
 
 	it('applies new chats and member changes', () => {

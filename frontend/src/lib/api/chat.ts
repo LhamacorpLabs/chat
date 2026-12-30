@@ -1,7 +1,8 @@
-import type { Chat, CreateChatRequest, ChatsResponse, PagedMessageResponse, Message, SendMessageRequest, Invitation, RedeemInvitationRequest, ChatMetadata, ImageAttachment, FavoriteMessagesResponse, MessageReaction } from '../types/chat';
+import type { Chat, CreateChatRequest, ChatsResponse, PagedMessageResponse, ChangesResponse, Message, SendMessageRequest, Invitation, RedeemInvitationRequest, ImageAttachment, FavoriteMessagesResponse, ReactionType } from '../types/chat';
 import { PUBLIC_CHAT_API_URL } from '$app/env/public';
 import { authStore, refreshToken } from '../stores/auth';
 import { redirectToLogin } from '../utils/authRedirect';
+import { ApiError, withRetry } from '../utils/retry';
 import { get } from 'svelte/store';
 
 const CHAT_API_URL = `${PUBLIC_CHAT_API_URL || 'http://localhost:8080'}/api/chats`;
@@ -32,9 +33,15 @@ interface ApiFetchOptions {
 	parseJson?: boolean;
 }
 
+// Reads are repeated when they fail. Of the writes, only those that are safe to repeat are, by their callers.
+function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
+	const request = () => fetchOnce<T>(token, url, options);
+	return options.method ? request() : withRetry(request);
+}
+
 // Adds the bearer token and a timeout, and throws "<errorMessage>: <status>" on failure
 // (the UI and tests match on that format).
-async function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
+async function fetchOnce<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
 	const { method = 'GET', headers, body, errorMessage, timeoutMs = DEFAULT_TIMEOUT_MS, parseJson = true } = options;
 
 	const controller = new AbortController();
@@ -62,7 +69,7 @@ async function apiFetch<T>(token: string, url: string, options: ApiFetchOptions)
 
 	if (!response.ok) {
 		await handleUnauthorized(response);
-		throw new Error(`${errorMessage}: ${response.status}`);
+		throw new ApiError(`${errorMessage}: ${response.status}`, response.status);
 	}
 
 	if (!parseJson) {
@@ -78,12 +85,6 @@ export async function fetchChats(token: string): Promise<ChatsResponse> {
 	});
 }
 
-export async function fetchChatMetadata(token: string, chatId: string): Promise<ChatMetadata> {
-	return apiFetch<ChatMetadata>(token, `${CHAT_API_URL}/${chatId}/metadata`, {
-		errorMessage: 'Failed to fetch chat metadata'
-	});
-}
-
 export async function createChat(token: string, chatData: CreateChatRequest): Promise<Chat> {
 	return apiFetch<Chat>(token, CHAT_API_URL, {
 		method: 'POST',
@@ -93,27 +94,16 @@ export async function createChat(token: string, chatData: CreateChatRequest): Pr
 	});
 }
 
-// Cursors are message ids: `before` pages back to older messages, `after` forward. The server caps limit at 100.
-export async function fetchMessagesPaginated(
-	token: string,
-	chatId: string,
-	limit: number = 50,
-	before?: string,
-	after?: string
-): Promise<PagedMessageResponse> {
-	const params = new URLSearchParams();
-	params.append('limit', limit.toString());
+export async function fetchMessages(token: string, chatId: string, before?: number, limit = 50): Promise<PagedMessageResponse> {
+	const from = before === undefined ? '' : `&before=${before}`;
+	return apiFetch<PagedMessageResponse>(token, `${CHAT_API_URL}/${chatId}/messages?limit=${limit}${from}`, {
+		errorMessage: 'Failed to fetch messages'
+	});
+}
 
-	if (before) {
-		params.append('before', before);
-	}
-
-	if (after) {
-		params.append('after', after);
-	}
-
-	return apiFetch<PagedMessageResponse>(token, `${CHAT_API_URL}/${chatId}/messages?${params.toString()}`, {
-		errorMessage: 'Failed to fetch paginated messages'
+export async function fetchChanges(token: string, chatId: string, after: number): Promise<ChangesResponse> {
+	return apiFetch<ChangesResponse>(token, `${CHAT_API_URL}/${chatId}/messages/changes?after=${after}`, {
+		errorMessage: 'Failed to fetch changes'
 	});
 }
 
@@ -142,11 +132,10 @@ export async function redeemInvitation(token: string, invitationData: RedeemInvi
 	});
 }
 
-export async function deleteMessage(token: string, chatId: string, messageId: string): Promise<void> {
-	return apiFetch<void>(token, `${CHAT_API_URL}/${chatId}/messages/${messageId}`, {
+export async function deleteMessage(token: string, chatId: string, messageId: string): Promise<Message> {
+	return apiFetch<Message>(token, `${CHAT_API_URL}/${chatId}/messages/${messageId}`, {
 		method: 'DELETE',
-		errorMessage: 'Failed to delete message',
-		parseJson: false
+		errorMessage: 'Failed to delete message'
 	});
 }
 
@@ -158,50 +147,13 @@ export async function toggleMessageFavorite(token: string, chatId: string, messa
 	});
 }
 
-export async function reactToMessage(token: string, chatId: string, messageId: string, reactionType?: 'FUNNY' | 'LIKE' | 'LOVE'): Promise<void> {
-	const url = reactionType
-		? `${CHAT_API_URL}/${chatId}/messages/${messageId}/reacts?type=${reactionType}`
-		: `${CHAT_API_URL}/${chatId}/messages/${messageId}/reacts`;
-
-	return apiFetch<void>(token, url, {
+/** Sets the user's reaction, or removes it if none is given. */
+export async function reactToMessage(token: string, chatId: string, messageId: string, reactionType?: ReactionType): Promise<Message> {
+	const type = reactionType ? `?type=${reactionType}` : '';
+	return apiFetch<Message>(token, `${CHAT_API_URL}/${chatId}/messages/${messageId}/reacts${type}`, {
 		method: 'PUT',
-		errorMessage: 'Failed to react to message',
-		parseJson: false
+		errorMessage: 'Failed to react to message'
 	});
-}
-
-/**
- * Reactions for a set of loaded messages, in one request. Message ids are
- * ULIDs, which sort by creation time, so asking for everything from the oldest
- * id onwards covers every loaded message (plus any newer ones, ignored here).
- */
-export async function fetchMultipleMessageReactions(token: string, chatId: string, messageIds: string[]): Promise<{ [messageId: string]: MessageReaction[] }> {
-	const reactionMap: { [messageId: string]: MessageReaction[] } = {};
-	if (messageIds.length === 0) return reactionMap;
-
-	for (const messageId of messageIds) {
-		reactionMap[messageId] = [];
-	}
-
-	let reactions: MessageReaction[];
-	try {
-		const oldest = messageIds.reduce((min, id) => (id < min ? id : min));
-		reactions = await apiFetch<MessageReaction[]>(
-			token,
-			`${CHAT_API_URL}/${chatId}/messages/reacts?from=${encodeURIComponent(oldest)}`,
-			{ errorMessage: 'Failed to fetch chat reactions' }
-		);
-	} catch (error) {
-		// Reactions are secondary: never let them fail loading the messages.
-		console.warn('Failed to fetch chat reactions:', error);
-		return reactionMap;
-	}
-
-	for (const reaction of reactions) {
-		reactionMap[reaction.messageId]?.push(reaction);
-	}
-
-	return reactionMap;
 }
 
 export async function fetchFavoriteMessages(token: string, chatId: string): Promise<FavoriteMessagesResponse> {

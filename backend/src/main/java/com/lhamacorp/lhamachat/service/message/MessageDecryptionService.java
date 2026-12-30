@@ -13,9 +13,10 @@ public class MessageDecryptionService {
         this.encryptionService = encryptionService;
     }
 
-    @Cacheable(value = "decryptedMessages", key = "#message.id()")
-    public String getDecryptedMessage(Message message, String chatId) {
-        return encryptionService.decryptMessage(message.message(), chatId);
+    // By encrypted text, which changes with the message: another backend may have changed it.
+    @Cacheable(value = "decryptedMessages", key = "#message.message()")
+    public String getDecryptedMessage(Message message) {
+        return encryptionService.decryptMessage(message.message(), message.chatId());
     }
 
     public String encryptMessage(String message, String chatId) {

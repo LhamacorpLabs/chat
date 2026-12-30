@@ -3,6 +3,7 @@ package com.lhamacorp.lhamachat.config;
 import com.lhamacorp.lhamachat.client.SecretsClient;
 import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
+import com.mongodb.WriteConcern;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,7 +16,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 @Configuration
 public class MongoConfig {
 
-    public static final String DATABASE = "chat-server";
+    public static final String DATABASE = "chat";
 
     private record MongoSecret(String connection) {
     }
@@ -29,6 +30,8 @@ public class MongoConfig {
         MongoClientSettings settings = MongoClientSettings.builder()
                 .applyConnectionString(new ConnectionString(uri))
                 .applicationName("chat")
+                // Confirm a write once it is on disk, so that it also survives MongoDB crashing.
+                .writeConcern(WriteConcern.JOURNALED)
                 .applyToConnectionPoolSettings(builder -> builder
                         .maxSize(15)
                         .minSize(0)
