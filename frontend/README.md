@@ -10,6 +10,19 @@ npm install
 npm run dev
 ```
 
+## Docker
+
+The image has no server URLs built in. Set all four in the container's environment; it doesn't start without them.
+Browsers connect to them directly, so use addresses they can reach, and `https`/`wss` if the app itself is on `https`.
+
+```yaml
+environment:
+  - PUBLIC_CHAT_API_URL=https://chat-api.example.com
+  - PUBLIC_AUTH_API_URL=https://auth.example.com
+  - PUBLIC_AUTH_UI_URL=https://login.example.com
+  - PUBLIC_MQTT_BROKER_URL=wss://mqtt.example.com
+```
+
 ## Desktop Client (Electron)
 
 ```bash

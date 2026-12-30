@@ -3,7 +3,7 @@ import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
-import { loadEnv } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 import { execSync } from 'child_process';
 import { contentSecurityPolicy } from './csp';
 
@@ -18,6 +18,23 @@ function getAppVersion(): string {
 		console.warn('Could not get git commit ID:', error);
 		return 'unknown';
 	}
+}
+
+// SvelteKit has the service worker import the server URLs, which only module workers can, and not
+// every browser has those. Ours doesn't use the URLs, so the import is left out.
+function classicServiceWorker(): Plugin {
+	return {
+		name: 'classic-service-worker',
+		applyToEnvironment: (environment) => environment.name === 'serviceWorker',
+		transform: (code) => code.replace(/^\s*import \{ env \} from '[^']*\/env\.js';/m, 'const env = {};'),
+		generateBundle(_, bundle) {
+			for (const file of Object.values(bundle)) {
+				if (file.type === 'chunk' && file.imports.length > 0) {
+					this.error(`The service worker can't import ${file.imports.join(', ')}`);
+				}
+			}
+		}
+	};
 }
 
 export default defineConfig(({ mode }) => ({
@@ -39,8 +56,8 @@ export default defineConfig(({ mode }) => ({
 			// SvelteKit 3 removed the built-in $lib alias
 			alias: { $lib: 'src/lib' },
 
-			// Allows the servers this build is configured for (.env or the environment)
-			csp: contentSecurityPolicy(loadEnv(mode, process.cwd(), 'PUBLIC_')),
+			// Allows the servers this build is configured for (.env or the environment), if any
+			csp: contentSecurityPolicy(loadEnv(mode, process.cwd(), 'PUBLIC_'), mode === 'development'),
 
 			// Use static adapter for nginx deployment
 			adapter: adapter({
@@ -51,6 +68,7 @@ export default defineConfig(({ mode }) => ({
 				strict: true
 			})
 		}),
+		classicServiceWorker(),
 		svelteTesting()
 	],
 	define: {
