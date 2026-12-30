@@ -2,7 +2,7 @@ import type { Chat, CreateChatRequest, ChatsResponse, PagedMessageResponse, Chan
 import { PUBLIC_CHAT_API_URL } from '$app/env/public';
 import { authStore, refreshToken } from '../stores/auth';
 import { redirectToLogin } from '../utils/authRedirect';
-import { ApiError } from '../utils/retry';
+import { ApiError, withRetry } from '../utils/retry';
 import { get } from 'svelte/store';
 
 const CHAT_API_URL = `${PUBLIC_CHAT_API_URL || 'http://localhost:8080'}/api/chats`;
@@ -33,9 +33,15 @@ interface ApiFetchOptions {
 	parseJson?: boolean;
 }
 
+// Reads are repeated when they fail. Of the writes, only those that are safe to repeat are, by their callers.
+function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
+	const request = () => fetchOnce<T>(token, url, options);
+	return options.method ? request() : withRetry(request);
+}
+
 // Adds the bearer token and a timeout, and throws "<errorMessage>: <status>" on failure
 // (the UI and tests match on that format).
-async function apiFetch<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
+async function fetchOnce<T>(token: string, url: string, options: ApiFetchOptions): Promise<T> {
 	const { method = 'GET', headers, body, errorMessage, timeoutMs = DEFAULT_TIMEOUT_MS, parseJson = true } = options;
 
 	const controller = new AbortController();

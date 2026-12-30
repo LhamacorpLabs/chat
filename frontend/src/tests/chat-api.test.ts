@@ -6,7 +6,7 @@ vi.mock('$app/env/public', () => ({
 	PUBLIC_AUTH_UI_URL: 'http://localhost:3000'
 }));
 
-import { createChat, sendMessage, fetchMessages, fetchChanges, getImage, clearImageCache } from '$lib/api/chat';
+import { createChat, sendMessage, fetchChats, fetchMessages, fetchChanges, getImage, clearImageCache } from '$lib/api/chat';
 
 beforeEach(() => {
 	vi.restoreAllMocks();
@@ -133,9 +133,25 @@ describe('Chat API - Reading messages', () => {
 	});
 
 	it('says which status a request failed with', async () => {
-		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 503 } as Response);
+		vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 403 } as Response);
 
-		await expect(fetchMessages('token', 'chat-1')).rejects.toMatchObject({ message: 'Failed to fetch messages: 503', status: 503 });
+		await expect(fetchMessages('token', 'chat-1')).rejects.toMatchObject({ message: 'Failed to fetch messages: 403', status: 403 });
+	});
+
+	it('reads again after a server error, but does not send again by itself', async () => {
+		vi.useFakeTimers();
+		const failed = { ok: false, status: 502 } as Response;
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(failed)
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) } as Response).mockResolvedValue(failed);
+
+		const chats = fetchChats('token');
+		await vi.runAllTimersAsync();
+		expect(await chats).toEqual([]);
+		expect(fetch).toHaveBeenCalledTimes(2);
+
+		await expect(sendMessage('token', 'chat-1', { id: 'm1', message: 'hi' })).rejects.toThrow('502');
+		expect(fetch).toHaveBeenCalledTimes(3);
+		vi.useRealTimers();
 	});
 });
 
@@ -166,7 +182,7 @@ describe('Chat API - Image cache', () => {
 
 	it('does not keep failed requests, so the next call retries', async () => {
 		vi.spyOn(global, 'fetch')
-			.mockResolvedValueOnce({ ok: false, status: 500 } as Response)
+			.mockResolvedValueOnce({ ok: false, status: 404 } as Response)
 			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(image('img-1')) } as Response);
 
 		await expect(getImage('token', 'img-1')).rejects.toThrow();

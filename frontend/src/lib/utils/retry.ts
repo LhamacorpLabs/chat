@@ -6,7 +6,8 @@ export class ApiError extends Error {
 	}
 }
 
-const RETRY_DELAYS_MS = [500, 2000];
+// Long enough for a load balancer to stop using a backend that went away.
+const RETRY_DELAYS_MS = [500, 1500, 4000];
 
 /**
  * Repeats a request that got no answer or a server error, which may reach another backend the next
